@@ -1,0 +1,279 @@
+{
+  "settings": {
+    "skyTop": "#5b7fa6",
+    "skyHorizon": "#f2dccb"
+  },
+  "objects": [
+    {
+      "id": "game",
+      "name": "Game",
+      "scripts": [
+        {
+          "file": "scripts/game.js"
+        }
+      ]
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "position": [-8, 14, 8],
+      "rotation": [-55, 20, 0],
+      "light": {
+        "type": "sun",
+        "color": "#fff1dc",
+        "shadows": true
+      }
+    },
+    {
+      "id": "player",
+      "name": "Player",
+      "tags": ["player"],
+      "position": [0, 1.2, 1],
+      "scale": [0.9, 0.9, 0.9],
+      "mesh": {
+        "shape": "capsule",
+        "color": "#44605a"
+      },
+      "body": {
+        "type": "character"
+      },
+      "scripts": [
+        {
+          "file": "scripts/player.js"
+        }
+      ]
+    },
+    {
+      "id": "eyes",
+      "name": "Eyes",
+      "parent": "player",
+      "position": [0, 0.75, 0],
+      "rotation": [12, 0, 0],
+      "camera": {
+        "fov": 75
+      }
+    },
+    {
+      "id": "floor",
+      "name": "Floor",
+      "scale": [30, 1, 40],
+      "mesh": {
+        "shape": "plane",
+        "color": "#8a9a94"
+      },
+      "body": {}
+    },
+    {
+      "id": "wall-left",
+      "name": "Wall",
+      "position": [-15, 2, 0],
+      "scale": [0.5, 4, 40],
+      "mesh": {
+        "shape": "box",
+        "color": "#b9c4c0"
+      },
+      "body": {}
+    },
+    {
+      "id": "wall-right",
+      "name": "Wall",
+      "position": [15, 2, 0],
+      "scale": [0.5, 4, 40],
+      "mesh": {
+        "shape": "box",
+        "color": "#b9c4c0"
+      },
+      "body": {}
+    },
+    {
+      "id": "wall-back",
+      "name": "Wall",
+      "position": [0, 2, 20],
+      "scale": [30, 4, 0.5],
+      "mesh": {
+        "shape": "box",
+        "color": "#b9c4c0"
+      },
+      "body": {}
+    },
+    {
+      "id": "wall-front",
+      "name": "Wall",
+      "position": [0, 2, -20],
+      "scale": [30, 4, 0.5],
+      "mesh": {
+        "shape": "box",
+        "color": "#b9c4c0"
+      },
+      "body": {}
+    },
+    {
+      "id": "ledge",
+      "name": "Ledge",
+      "position": [0, 1.5, -12],
+      "scale": [6, 3, 2],
+      "mesh": {
+        "shape": "box",
+        "color": "#5f7f86"
+      },
+      "body": {}
+    },
+    {
+      "id": "ramp",
+      "name": "Ramp",
+      "position": [9, 0.75, -4],
+      "scale": [4, 1.5, 6],
+      "mesh": {
+        "shape": "ramp",
+        "color": "#c3d15f"
+      },
+      "body": {}
+    },
+    {
+      "id": "lookout",
+      "name": "Lookout",
+      "position": [9, 0.75, -9],
+      "scale": [4, 1.5, 4],
+      "mesh": {
+        "shape": "box",
+        "color": "#c3d15f"
+      },
+      "body": {}
+    },
+    {
+      "id": "crate-1",
+      "name": "Crate",
+      "tags": ["crate"],
+      "position": [-1.7249999999999999, 3.5, -12],
+      "mesh": {
+        "shape": "box",
+        "color": "#d9a066"
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.5,
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "crate-2",
+      "name": "Crate",
+      "tags": ["crate"],
+      "position": [-0.575, 3.5, -12],
+      "mesh": {
+        "shape": "box",
+        "color": "#d9a066"
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.5,
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "crate-3",
+      "name": "Crate",
+      "tags": ["crate"],
+      "position": [0.575, 3.5, -12],
+      "mesh": {
+        "shape": "box",
+        "color": "#d9a066"
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.5,
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "crate-4",
+      "name": "Crate",
+      "tags": ["crate"],
+      "position": [1.7249999999999999, 3.5, -12],
+      "mesh": {
+        "shape": "box",
+        "color": "#d9a066"
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.5,
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "crate-5",
+      "name": "Crate",
+      "tags": ["crate"],
+      "position": [-1.15, 4.5, -12],
+      "mesh": {
+        "shape": "box",
+        "color": "#c98a4b"
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.5,
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "crate-6",
+      "name": "Crate",
+      "tags": ["crate"],
+      "position": [0, 4.5, -12],
+      "mesh": {
+        "shape": "box",
+        "color": "#c98a4b"
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.5,
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "crate-7",
+      "name": "Crate",
+      "tags": ["crate"],
+      "position": [1.15, 4.5, -12],
+      "mesh": {
+        "shape": "box",
+        "color": "#c98a4b"
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.5,
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "crate-8",
+      "name": "Crate",
+      "tags": ["crate"],
+      "position": [-0.575, 5.5, -12],
+      "mesh": {
+        "shape": "box",
+        "color": "#e3b27c"
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.5,
+        "friction": 0.4
+      }
+    },
+    {
+      "id": "crate-9",
+      "name": "Crate",
+      "tags": ["crate"],
+      "position": [0.575, 5.5, -12],
+      "mesh": {
+        "shape": "box",
+        "color": "#e3b27c"
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.5,
+        "friction": 0.4
+      }
+    }
+  ]
+}

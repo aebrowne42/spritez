@@ -1,0 +1,26 @@
+{
+  "objects": [
+    {
+      "id": "ball",
+      "name": "Ball",
+      "tags": ["ball"],
+      "scale": [0.45, 0.45, 0.45],
+      "mesh": {
+        "shape": "sphere",
+        "color": "#ff7a45",
+        "roughness": 0.4
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 5,
+        "bounce": 0.2,
+        "gravityScale": 0.5
+      },
+      "scripts": [
+        {
+          "file": "scripts/ball.js"
+        }
+      ]
+    }
+  ]
+}

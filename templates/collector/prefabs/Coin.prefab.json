@@ -1,0 +1,29 @@
+{
+  "objects": [
+    {
+      "id": "coin",
+      "name": "Coin",
+      "tags": ["coin"],
+      "position": [0, 0, 0],
+      "rotation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8],
+      "mesh": {
+        "shape": "torus",
+        "color": "#ffcf4a",
+        "roughness": 0.3,
+        "metalness": 0.4,
+        "glow": 0.35
+      },
+      "body": {
+        "type": "static",
+        "shape": "sphere",
+        "trigger": true
+      },
+      "scripts": [
+        {
+          "file": "scripts/coin.js"
+        }
+      ]
+    }
+  ]
+}

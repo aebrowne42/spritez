@@ -1,0 +1,13 @@
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+#ui { position: fixed; inset: 0; pointer-events: none; font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 650; }
+.spot { position: absolute; display: flex; flex-direction: column; gap: 10px; padding: 22px 26px; white-space: pre-line; text-shadow: 0 1px 2px #0009, 0 2px 14px #0006; }
+.top-left { top: 0; left: 0; align-items: flex-start; } .top-right { top: 0; right: 0; align-items: flex-end; text-align: right; }
+.bottom-left { bottom: 0; left: 0; align-items: flex-start; } .bottom-right { bottom: 0; right: 0; align-items: flex-end; text-align: right; }
+.top { top: 0; left: 50%; } .bottom { bottom: 0; left: 50%; } .top, .bottom { transform: translateX(-50%); align-items: center; text-align: center; }
+.left { left: 0; top: 50%; } .right { right: 0; top: 50%; align-items: flex-end; } .left, .right { transform: translateY(-50%); }
+.center { top: 50%; left: 50%; transform: translate(-50%, -50%); align-items: center; text-align: center; }
+#ui button { pointer-events: auto; font-family: inherit; font-weight: 650; padding: .5em 1.3em; border: 0; border-radius: .5em; background: #fff; color: #14201f; cursor: pointer; box-shadow: 0 3px 14px #0005; }
+#ui button:hover { background: #ffd9c7; }
+#ui section { height: 14px; border-radius: 7px; background: #0008; overflow: hidden; }
+#ui section i { display: block; height: 100%; }

@@ -1,0 +1,516 @@
+{
+  "settings": {
+    "skyTop": "#3a7fc4",
+    "skyHorizon": "#ffe3c4",
+    "skyGround": "#5fa3b5",
+    "fog": true,
+    "fogColor": "#f3ddc6",
+    "fogNear": 45,
+    "fogFar": 170
+  },
+  "objects": [
+    {
+      "id": "game",
+      "name": "Game",
+      "scripts": [
+        {
+          "file": "scripts/game.js"
+        }
+      ]
+    },
+    {
+      "id": "sun",
+      "name": "Sun",
+      "position": [-8, 14, 8],
+      "rotation": [-48, 35, 0],
+      "light": {
+        "type": "sun",
+        "color": "#fff1dc",
+        "shadows": true
+      }
+    },
+    {
+      "id": "camera",
+      "name": "Camera",
+      "position": [0, 6, 18],
+      "rotation": [-20, 0, 0],
+      "camera": {},
+      "scripts": [
+        {
+          "file": "scripts/follow-camera.js"
+        }
+      ]
+    },
+    {
+      "id": "player",
+      "name": "Player",
+      "tags": ["player"],
+      "position": [0, 1.2, 9],
+      "scale": [0.9, 0.9, 0.9],
+      "mesh": {
+        "shape": "capsule",
+        "color": "#ff7a45",
+        "roughness": 0.5
+      },
+      "body": {
+        "type": "character"
+      },
+      "scripts": [
+        {
+          "file": "scripts/player.js"
+        }
+      ]
+    },
+    {
+      "id": "eye-left",
+      "name": "Left eye",
+      "parent": "player",
+      "position": [-0.18, 0.55, -0.43],
+      "scale": [0.17, 0.26, 0.12],
+      "mesh": {
+        "shape": "sphere",
+        "color": "#1c2626",
+        "roughness": 0.2
+      }
+    },
+    {
+      "id": "eye-right",
+      "name": "Right eye",
+      "parent": "player",
+      "position": [0.18, 0.55, -0.43],
+      "scale": [0.17, 0.26, 0.12],
+      "mesh": {
+        "shape": "sphere",
+        "color": "#1c2626",
+        "roughness": 0.2
+      }
+    },
+    {
+      "id": "island",
+      "name": "Island",
+      "position": [0, -1, 0],
+      "scale": [28, 2, 28],
+      "mesh": {
+        "shape": "box",
+        "color": "#7fb069"
+      },
+      "body": {}
+    },
+    {
+      "id": "ramp",
+      "name": "Ramp",
+      "position": [-8, 1, 1],
+      "scale": [4, 2, 6],
+      "mesh": {
+        "shape": "ramp",
+        "color": "#c9824f"
+      },
+      "body": {}
+    },
+    {
+      "id": "ledge",
+      "name": "Ledge",
+      "position": [-8, 1, -5],
+      "scale": [6, 2, 6],
+      "mesh": {
+        "shape": "box",
+        "color": "#d9cbb3"
+      },
+      "body": {}
+    },
+    {
+      "id": "step-1",
+      "name": "Step",
+      "position": [6, 0.5, 2],
+      "scale": [3, 1, 3],
+      "mesh": {
+        "shape": "box",
+        "color": "#d9cbb3"
+      },
+      "body": {}
+    },
+    {
+      "id": "step-2",
+      "name": "Step",
+      "position": [9.5, 1.25, -1.5],
+      "scale": [3, 2.5, 3],
+      "mesh": {
+        "shape": "box",
+        "color": "#d9cbb3"
+      },
+      "body": {}
+    },
+    {
+      "id": "step-3",
+      "name": "Step",
+      "position": [7, 2, -6],
+      "scale": [3.5, 4, 3.5],
+      "mesh": {
+        "shape": "box",
+        "color": "#d9cbb3"
+      },
+      "body": {}
+    },
+    {
+      "id": "lift",
+      "name": "Lift",
+      "position": [-1, 0.6, -8],
+      "scale": [3.5, 0.4, 3.5],
+      "mesh": {
+        "shape": "box",
+        "color": "#ff9d5c"
+      },
+      "body": {
+        "type": "kinematic"
+      },
+      "scripts": [
+        {
+          "file": "scripts/platform.js",
+          "props": {
+            "move": [0, 5, 0],
+            "seconds": 7
+          }
+        }
+      ]
+    },
+    {
+      "id": "far-island",
+      "name": "Far island",
+      "position": [0, 4, -20],
+      "scale": [12, 2, 10],
+      "mesh": {
+        "shape": "box",
+        "color": "#7fb069"
+      },
+      "body": {}
+    },
+    {
+      "id": "ferry",
+      "name": "Ferry",
+      "position": [0, 5.2, -12.6],
+      "scale": [3, 0.4, 3],
+      "mesh": {
+        "shape": "box",
+        "color": "#ff9d5c"
+      },
+      "body": {
+        "type": "kinematic"
+      },
+      "scripts": [
+        {
+          "file": "scripts/platform.js",
+          "props": {
+            "move": [0, 0, -1.2],
+            "seconds": 4
+          }
+        }
+      ]
+    },
+    {
+      "id": "tree-1",
+      "name": "Tree",
+      "position": [-11, 0, 10],
+      "scale": [1.1, 1.1, 1.1]
+    },
+    {
+      "id": "trunk-1",
+      "name": "Trunk",
+      "parent": "tree-1",
+      "position": [0, 0.8, 0],
+      "scale": [0.5, 1.6, 0.5],
+      "mesh": {
+        "shape": "cylinder",
+        "color": "#8a5a3c"
+      },
+      "body": {}
+    },
+    {
+      "id": "leaves-1",
+      "name": "Leaves",
+      "parent": "tree-1",
+      "position": [0, 3, 0],
+      "scale": [2.6, 3.4, 2.6],
+      "mesh": {
+        "shape": "cone",
+        "color": "#3f8f5b"
+      },
+      "body": {}
+    },
+    {
+      "id": "tree-2",
+      "name": "Tree",
+      "position": [11, 0, 9],
+      "scale": [0.9, 0.9, 0.9]
+    },
+    {
+      "id": "trunk-2",
+      "name": "Trunk",
+      "parent": "tree-2",
+      "position": [0, 0.8, 0],
+      "scale": [0.5, 1.6, 0.5],
+      "mesh": {
+        "shape": "cylinder",
+        "color": "#8a5a3c"
+      },
+      "body": {}
+    },
+    {
+      "id": "leaves-2",
+      "name": "Leaves",
+      "parent": "tree-2",
+      "position": [0, 3, 0],
+      "scale": [2.6, 3.4, 2.6],
+      "mesh": {
+        "shape": "cone",
+        "color": "#3f8f5b"
+      },
+      "body": {}
+    },
+    {
+      "id": "tree-3",
+      "name": "Tree",
+      "position": [11.5, 0, -11],
+      "scale": [1.2, 1.2, 1.2]
+    },
+    {
+      "id": "trunk-3",
+      "name": "Trunk",
+      "parent": "tree-3",
+      "position": [0, 0.8, 0],
+      "scale": [0.5, 1.6, 0.5],
+      "mesh": {
+        "shape": "cylinder",
+        "color": "#8a5a3c"
+      },
+      "body": {}
+    },
+    {
+      "id": "leaves-3",
+      "name": "Leaves",
+      "parent": "tree-3",
+      "position": [0, 3, 0],
+      "scale": [2.6, 3.4, 2.6],
+      "mesh": {
+        "shape": "cone",
+        "color": "#3f8f5b"
+      },
+      "body": {}
+    },
+    {
+      "id": "ball",
+      "name": "Beach ball",
+      "position": [3, 1, 5],
+      "scale": [1.4, 1.4, 1.4],
+      "mesh": {
+        "shape": "sphere",
+        "color": "#5cc3d6",
+        "roughness": 0.4
+      },
+      "body": {
+        "type": "dynamic",
+        "mass": 0.4,
+        "bounce": 0.6
+      }
+    },
+    {
+      "id": "coin-1",
+      "name": "Coin",
+      "tags": ["coin"],
+      "position": [0, 0.9, 3],
+      "rotation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8],
+      "mesh": {
+        "shape": "torus",
+        "color": "#ffcf4a",
+        "roughness": 0.3,
+        "metalness": 0.4,
+        "glow": 0.35
+      },
+      "body": {
+        "type": "static",
+        "shape": "sphere",
+        "trigger": true
+      },
+      "scripts": [
+        {
+          "file": "scripts/coin.js"
+        }
+      ]
+    },
+    {
+      "id": "coin-2",
+      "name": "Coin",
+      "tags": ["coin"],
+      "position": [-8, 2.9, -5],
+      "rotation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8],
+      "mesh": {
+        "shape": "torus",
+        "color": "#ffcf4a",
+        "roughness": 0.3,
+        "metalness": 0.4,
+        "glow": 0.35
+      },
+      "body": {
+        "type": "static",
+        "shape": "sphere",
+        "trigger": true
+      },
+      "scripts": [
+        {
+          "file": "scripts/coin.js"
+        }
+      ]
+    },
+    {
+      "id": "coin-3",
+      "name": "Coin",
+      "tags": ["coin"],
+      "position": [6, 1.9, 2],
+      "rotation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8],
+      "mesh": {
+        "shape": "torus",
+        "color": "#ffcf4a",
+        "roughness": 0.3,
+        "metalness": 0.4,
+        "glow": 0.35
+      },
+      "body": {
+        "type": "static",
+        "shape": "sphere",
+        "trigger": true
+      },
+      "scripts": [
+        {
+          "file": "scripts/coin.js"
+        }
+      ]
+    },
+    {
+      "id": "coin-4",
+      "name": "Coin",
+      "tags": ["coin"],
+      "position": [9.5, 3.4, -1.5],
+      "rotation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8],
+      "mesh": {
+        "shape": "torus",
+        "color": "#ffcf4a",
+        "roughness": 0.3,
+        "metalness": 0.4,
+        "glow": 0.35
+      },
+      "body": {
+        "type": "static",
+        "shape": "sphere",
+        "trigger": true
+      },
+      "scripts": [
+        {
+          "file": "scripts/coin.js"
+        }
+      ]
+    },
+    {
+      "id": "coin-5",
+      "name": "Coin",
+      "tags": ["coin"],
+      "position": [7, 4.9, -6],
+      "rotation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8],
+      "mesh": {
+        "shape": "torus",
+        "color": "#ffcf4a",
+        "roughness": 0.3,
+        "metalness": 0.4,
+        "glow": 0.35
+      },
+      "body": {
+        "type": "static",
+        "shape": "sphere",
+        "trigger": true
+      },
+      "scripts": [
+        {
+          "file": "scripts/coin.js"
+        }
+      ]
+    },
+    {
+      "id": "coin-6",
+      "name": "Coin",
+      "tags": ["coin"],
+      "position": [-11, 0.9, 5],
+      "rotation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8],
+      "mesh": {
+        "shape": "torus",
+        "color": "#ffcf4a",
+        "roughness": 0.3,
+        "metalness": 0.4,
+        "glow": 0.35
+      },
+      "body": {
+        "type": "static",
+        "shape": "sphere",
+        "trigger": true
+      },
+      "scripts": [
+        {
+          "file": "scripts/coin.js"
+        }
+      ]
+    },
+    {
+      "id": "coin-7",
+      "name": "Coin",
+      "tags": ["coin"],
+      "position": [-2, 5.9, -20],
+      "rotation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8],
+      "mesh": {
+        "shape": "torus",
+        "color": "#ffcf4a",
+        "roughness": 0.3,
+        "metalness": 0.4,
+        "glow": 0.35
+      },
+      "body": {
+        "type": "static",
+        "shape": "sphere",
+        "trigger": true
+      },
+      "scripts": [
+        {
+          "file": "scripts/coin.js"
+        }
+      ]
+    },
+    {
+      "id": "coin-8",
+      "name": "Coin",
+      "tags": ["coin"],
+      "position": [3, 5.9, -22],
+      "rotation": [0, 0, 0],
+      "scale": [0.8, 0.8, 0.8],
+      "mesh": {
+        "shape": "torus",
+        "color": "#ffcf4a",
+        "roughness": 0.3,
+        "metalness": 0.4,
+        "glow": 0.35
+      },
+      "body": {
+        "type": "static",
+        "shape": "sphere",
+        "trigger": true
+      },
+      "scripts": [
+        {
+          "file": "scripts/coin.js"
+        }
+      ]
+    }
+  ]
+}

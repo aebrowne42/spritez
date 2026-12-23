@@ -1,0 +1,47 @@
+{
+  "settings": {},
+  "objects": [
+    {
+      "id": "sun",
+      "name": "Sun",
+      "position": [-8, 14, 8],
+      "rotation": [-48, 35, 0],
+      "light": {
+        "type": "sun",
+        "color": "#fff1dc",
+        "shadows": true
+      }
+    },
+    {
+      "id": "camera",
+      "name": "Camera",
+      "position": [0, 3.5, 8],
+      "rotation": [-18, 0, 0],
+      "camera": {}
+    },
+    {
+      "id": "ground",
+      "name": "Ground",
+      "scale": [40, 1, 40],
+      "mesh": {
+        "shape": "plane",
+        "color": "#8fae7e"
+      },
+      "body": {}
+    },
+    {
+      "id": "box",
+      "name": "Box",
+      "position": [0, 1, 0],
+      "mesh": {
+        "shape": "box",
+        "color": "#ff7a45"
+      },
+      "scripts": [
+        {
+          "file": "scripts/spinner.js"
+        }
+      ]
+    }
+  ]
+}

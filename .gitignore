@@ -1,0 +1,25 @@
+# Downloaded or rebuilt automatically
+node_modules/
+dist/
+
+# Test screenshots (can show your username and folders)
+test/shots/
+
+# Windows shortcuts only work on the PC that made them, and contain its name
+*.lnk
+
+# Personal settings and secrets
+.claude/settings.local.json
+CLAUDE.local.md
+.env
+.env.*
+*.pem
+*.key
+
+# Logs and system clutter
+*.log
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/
+.idea/
