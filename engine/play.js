@@ -39,5 +39,5 @@ await game.boot({
 });
 window.focus();
 let frames = 0;
-setInterval(() => { say({ type: 'fps', fps: game.renderer.info.render.frame - frames }); frames = game.renderer.info.render.frame; }, 1000);
+setInterval(() => { say({ type: 'fps', fps: game.frames - frames }); frames = game.frames; }, 1000);
 say({ type: 'ready' });

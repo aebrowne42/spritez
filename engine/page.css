@@ -1,10 +1,17 @@
 html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
 canvas { display: block; width: 100vw; height: 100vh; outline: none; }
 #ui { position: fixed; inset: 0; pointer-events: none; font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; font-weight: 650; }
+/* A level that is getting ready. Texts are already drawn behind the dark screen, because the first time takes a moment. */
+#ui::before { content: ""; position: absolute; inset: 0; z-index: 8; background: #06080b; opacity: 0; transition: opacity .45s; } #ui.loading::before { opacity: 1; transition: opacity .12s .08s; }
+#ui.loading button { pointer-events: none; }
+#ui.loading::after { content: "Loading"; position: absolute; z-index: 9; left: 50%; top: 50%; padding-top: 58px; margin-top: -20px; transform: translateX(-50%); color: #dfe8ee; font-size: 17px; letter-spacing: .12em; animation: show .3s .35s both;
+  background: radial-gradient(circle at 50% 18px, #0000 14px, #dfe8ee30 15px, #dfe8ee30 17px, #0000 18px); }
+@keyframes show { from { opacity: 0; } }
 .spot { position: absolute; display: flex; flex-direction: column; gap: 10px; padding: 22px 26px; white-space: pre-line; text-shadow: 0 1px 2px #0009, 0 2px 14px #0006; }
+.screen { inset: 0; padding: 0; display: block; }
 .top-left { top: 0; left: 0; align-items: flex-start; } .top-right { top: 0; right: 0; align-items: flex-end; text-align: right; }
 .bottom-left { bottom: 0; left: 0; align-items: flex-start; } .bottom-right { bottom: 0; right: 0; align-items: flex-end; text-align: right; }
-.top { top: 0; left: 50%; } .bottom { bottom: 0; left: 50%; } .top, .bottom { transform: translateX(-50%); align-items: center; text-align: center; }
+.top { top: 0; left: 50%; } .bottom { bottom: 0; left: 50%; } .top, .bottom { width: max-content; max-width: 92vw; box-sizing: border-box; transform: translateX(-50%); align-items: center; text-align: center; }
 .left { left: 0; top: 50%; } .right { right: 0; top: 50%; align-items: flex-end; } .left, .right { transform: translateY(-50%); }
 .center { top: 50%; left: 50%; transform: translate(-50%, -50%); align-items: center; text-align: center; }
 #ui button { pointer-events: auto; font-family: inherit; font-weight: 650; padding: .5em 1.3em; border: 0; border-radius: .5em; background: #fff; color: #14201f; cursor: pointer; box-shadow: 0 3px 14px #0005; }

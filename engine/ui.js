@@ -1,11 +1,13 @@
 // Text and buttons drawn on top of the game.
-const SPOTS = ['top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'];
+// 'screen' covers everything, for things such as a crosshair or a red edge when you get hurt.
+const SPOTS = ['screen', 'top-left', 'top', 'top-right', 'left', 'center', 'right', 'bottom-left', 'bottom', 'bottom-right'];
 
 class UI {
   items = new Map();
 
-  attach(root) {
+  attach(root, url = (path) => path) {
     this.root = root;
+    this.url = url;
     this.spots = Object.fromEntries(SPOTS.map((name) => {
       const el = document.createElement('div');
       el.className = `spot ${name}`;
@@ -45,6 +47,19 @@ class UI {
     if (!el.firstChild) el.append(document.createElement('i'));
     Object.assign(el.firstChild.style, { width: `${Math.max(0, Math.min(1, value)) * 100}%`, background: color });
   }
+
+  /** Your own piece of web page on top of the game, for when text, buttons and bars are not enough. Returns the element, so you can change it later. */
+  html(id, html, { at = 'top-left' } = {}) {
+    const el = this.put(id, 'article', at, {});
+    if (el.source !== html) {
+      el.innerHTML = html.replace(/(src=["']|url\(["']?)(assets\/[^"')]+)/g, (all, before, path) => before + this.url(path));   // pictures of this project
+      el.source = html;
+    }
+    return el;
+  }
+
+  /** Hides everything behind a dark screen while a level gets ready. The word "Loading" only shows up when it takes a moment. */
+  loading(busy) { this.root.classList.toggle('loading', busy); }
 
   remove(id) { this.items.get(id)?.remove(); this.items.delete(id); }
   clear() { for (const id of [...this.items.keys()]) this.remove(id); }

@@ -10,9 +10,15 @@ Plain JavaScript modules, no framework. Electron + three.js + Rapier (physics) +
 
 ## Layout
 
-- `engine/` runs in games, and `nodes.js`, `assets.js`, `schema.js` and `particles.js` also run in the editor's scene view, so both look the same.
+- `engine/` runs in games, and everything that draws (`nodes.js`, `assets.js`, `schema.js`, `particles.js`, `shapes.js` and the light below) also runs in the editor's scene view, so both look the same.
   - `schema.js`: every setting an object can have, as data. It drives the inspector, defaults and engine. **Most new features start here.**
   - `nodes.js` scene JSON to three.js · `runtime.js` game loop, objects, script API · `physics.js` · `input.js` · `audio.js` · `ui.js`
+  - `shapes.js` rounded edges and pictures with a real size · `lamps.js` lights that come and go · `marks.js` burns and splats on walls
+  - "Realistic light" (scene setting `realistic`, off by default): `bounce.js` sends rays through the level on the graphics card and keeps the light in a grid of
+    points · `shading.js` lets every material read that grid · `effects.js` corner shade, glare, brightness, smooth edges, and less of it on slow computers ·
+    `batch.js` draws still things that look alike in one go. `editor/light.js` runs the same four in the scene view, a little per frame after each edit.
+  - Every kind of material costs a moment the first time it is drawn. `rehearse()` in `runtime.js` draws one of everything behind the loading screen;
+    make sure new materials and effects are part of that, or the game stutters at the first shot.
   - `play.js` starts a game in the editor, `exported.js` starts an exported one
   - `spritez.d.ts` describes the script API for autocomplete
 - `editor/` is the interface. `store.js` holds the open scene (undo, autosave, reloading when files change on disk). Change scenes only through `edit()`/`editObject()`.

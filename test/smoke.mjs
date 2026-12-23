@@ -352,6 +352,77 @@ const parts = {
     assert.deepEqual(await t.lines('warn'), []);
   },
 
+  async 'see realistic light and effects'(t) {
+    const { page } = t;
+    await t.create('blank', 'Light Test');
+    const dir = path.join(t.games, 'Light Test'), svg = (inside) => `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">${inside}</svg>`;
+    await fs.writeFile(path.join(dir, 'assets/robot.glb'), sampleModel());
+    await fs.writeFile(path.join(dir, 'assets/wall.svg'), svg('<rect width="64" height="64" fill="#ddd"/>'));
+    await fs.writeFile(path.join(dir, 'assets/wall-normal.svg'), svg('<rect width="64" height="64" fill="#8080ff"/>'));
+    await fs.writeFile(path.join(dir, 'assets/dot.svg'), svg('<circle cx="32" cy="32" r="30" fill="#fff"/>'));
+    await fs.writeFile(path.join(dir, 'prefabs/Puff.prefab.json'), JSON.stringify({ objects: [{ id: 'puff', name: 'Puff', particles: { playing: false, picture: 'assets/dot.svg', drag: 3, stretch: 0.03, area: 0.5, brightness: 8 } }] }));
+    await fs.writeFile(path.join(dir, 'scripts/check.js'), `import { Script, scene, ui, vec } from 'spritez';
+      export default class Check extends Script {
+        start() {
+          const say = (n, ok) => console.log((ok ? 'PASS ' : 'FAIL ') + n), look = (o) => o.node.userData.parts.mesh;
+          const hit = scene.raycast(vec(2, 3, 2), vec(0, -1, 0), 10);
+          say('rays work in start', hit?.object.name === 'Floor');
+          scene.mark(hit, { picture: 'assets/dot.svg', size: 1, time: 5 });
+          scene.mark(hit, { picture: 'assets/dot.svg', size: 1, time: 1, color: '#00ff00', glow: 5 });
+          scene.flash({ position: hit.point, color: '#0000ff', time: 0.3 });
+          scene.spawn('Puff', 0, 1, 0).burst(30);
+          const ball = scene.add({ name: 'Added', parent: this.object, position: [0, 1, 0], mesh: { shape: 'sphere' }, light: { range: 3, intensity: 0.02 } });
+          say('add', scene.find('Added') === ball && ball.parent === this.object);
+          const wall = scene.find('Floor');
+          say('surface pictures', !!look(wall).material.normalMap && look(wall).geometry.attributes.position.count > 24);
+          ui.html('note', '<img src="assets/dot.svg"><b>hello</b>', { at: 'screen' });
+          const robot = scene.find('Robot');
+          say('part of a model', robot.part('Body')?.isMesh === true && robot.part('nothing') === null);
+          this.every(0.05, () => { robot.moved = Math.max(robot.moved ?? 0, robot.part('Body').position.y); robot.mix({ Hop: 1 }); });
+          this.after(2.2, () => { say('mixed animation', robot.moved > 0.5); console.log('DONE'); });
+        }
+      }`);
+    // A dark room. The only light is a glowing red panel, so a red floor means that light really travels. (Glare is off, it would make things red too.)
+    await fs.writeFile(path.join(dir, 'scenes/main.scene.json'), JSON.stringify({ settings: { skyTop: '#000000', skyHorizon: '#000000', skyGround: '#000000', bloom: 0 }, objects: [
+      { id: 'check', name: 'Check', scripts: [{ file: 'scripts/check.js' }] }, { id: 'cam', name: 'Camera', position: [0, 5, 7], rotation: [-35, 0, 0], camera: {} },
+      { id: 'floor', name: 'Floor', position: [0, -0.5, 0], scale: [12, 1, 12], mesh: { texture: 'assets/wall.svg', tile: 2, bevel: 0.05 }, body: {} },
+      { id: 'panel', name: 'Panel', position: [0, 1, -3], scale: [4, 1.5, 0.1], mesh: { color: '#ff1400', glow: 20 } },
+      { id: 'robot', name: 'Robot', position: [4, 0, 2], mesh: { shape: 'model', model: 'assets/robot.glb' } },
+    ] }));
+    await page.waitForSelector('.row:has-text("Panel")');
+    // How much of the picture is red, from 0 to 1.
+    const red = async (where) => page.evaluate(async (png) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))])), { width, height } = bitmap;
+      const g = new OffscreenCanvas(width, height).getContext('2d');
+      g.drawImage(bitmap, 0, 0);
+      const { data } = g.getImageData(0, 0, width, height);
+      let n = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] > 50 && data[i] > data[i + 1] * 1.8 && data[i] > data[i + 2] * 1.8) n++;
+      return n / (width * height);
+    }, (await page.locator(where).screenshot()).toString('base64'));
+    await wait(500);
+    const before = await red('.viewport');
+    assert.ok(before < 0.012, `without realistic light only the panel is red, not ${(before * 100).toFixed(1)}%`);
+    await page.click('.field:has-text("Realistic light") input');
+    await until('the floor to be lit in the editor', async () => (await red('.viewport')) > before + 0.012, 20000);
+    await t.shot('scene');
+    if (process.env.VERBOSE) console.log('red before', before, 'after', await red('.viewport'));
+    await until('the scene to be saved', async () => /"realistic": true/.test(await fs.readFile(path.join(dir, 'scenes/main.scene.json'), 'utf8')));
+    const frame = await t.play();
+    await until('the checks to finish', async () => (await t.lines('log')).some((l) => l.includes('DONE')));
+    await t.shot('running');
+    const share = await red('.game');
+    if (process.env.VERBOSE) console.log('red in the game', share);
+    assert.ok(share > 0.15, `the floor should be lit by the red panel, but only ${(share * 100).toFixed(1)}% of the game is red`);
+    const results = (await t.lines('log')).filter((l) => /PASS|FAIL/.test(l));
+    assert.deepEqual(results.filter((l) => l.includes('FAIL')), []);
+    assert.equal(results.length, 5);
+    assert.equal(await frame.locator('#ui .screen b').textContent(), 'hello');
+    assert.ok(await frame.locator('#ui .screen img').evaluate((i) => i.naturalWidth > 0), 'pictures of the project work in ui.html');
+    assert.deepEqual(await t.lines('error'), []);
+    assert.deepEqual(await t.lines('warn'), []);
+  },
+
   async 'survive a frozen game'(t) {
     const { page } = t;
     await t.create('blank', 'Loop Test');

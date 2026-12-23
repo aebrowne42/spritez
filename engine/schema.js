@@ -10,6 +10,7 @@
 const isModel = (v) => v.shape === 'model';
 const isText = (v) => v.shape === 'text';
 const isSprite = (v) => v.shape === 'sprite';
+const isSolid = (v) => !isModel(v) && !isText(v) && !isSprite(v);
 
 export const COMPONENTS = {
   mesh: {
@@ -21,12 +22,15 @@ export const COMPONENTS = {
       animation: { type: 'text', default: '', label: 'Animation', when: isModel, help: 'Name of the animation to loop from the start. Leave empty for none.' },
       text: { type: 'text', default: 'Hello', when: isText },
       color: { type: 'color', default: '#ffffff', when: (v) => !isModel(v) },
-      texture: { type: 'file', accept: 'image', default: '', label: 'Picture', when: (v) => !isModel(v) && !isText(v) },
-      repeat: { type: 'number', default: 1, min: 0.01, step: 0.5, label: 'Picture repeat', when: (v) => !isModel(v) && !isText(v) && !isSprite(v) },
-      roughness: { type: 'number', default: 0.8, min: 0, max: 1, step: 0.05, when: (v) => !isModel(v) && !isText(v) && !isSprite(v) },
-      metalness: { type: 'number', default: 0, min: 0, max: 1, step: 0.05, when: (v) => !isModel(v) && !isText(v) && !isSprite(v) },
-      glow: { type: 'number', default: 0, min: 0, max: 10, step: 0.1, when: (v) => !isModel(v) && !isText(v) && !isSprite(v) },
+      texture: { type: 'file', accept: 'image', default: '', label: 'Picture', when: (v) => !isModel(v) && !isText(v), help: 'For a lifelike surface, put more pictures next to it with the same name: wall-normal (bumps), wall-rough, wall-metal, wall-ao, wall-orm (those three in one) or wall-glow.' },
+      tile: { type: 'number', default: 0, min: 0, step: 0.5, label: 'Picture size', when: (v) => isSolid(v) && v.texture, help: 'How many metres one picture covers, so it looks the same on every wall and lines up from one to the next. 0 stretches it over each side.' },
+      repeat: { type: 'number', default: 1, min: 0.01, step: 0.5, label: 'Picture repeat', when: (v) => isSolid(v) && !(v.tile > 0) },
+      bevel: { type: 'number', default: 0, min: 0, step: 0.01, label: 'Rounded edges', when: (v) => ['box', 'cylinder'].includes(v.shape), help: 'In metres. Real things never have perfectly sharp edges: 0.03 is a good start for a wall.' },
+      roughness: { type: 'number', default: 0.8, min: 0, max: 1, step: 0.05, when: isSolid },
+      metalness: { type: 'number', default: 0, min: 0, max: 1, step: 0.05, when: isSolid },
+      glow: { type: 'number', default: 0, min: 0, max: 100, step: 0.1, when: isSolid, help: 'With "Realistic light" switched on, glowing things light up what is around them. Try 10 for a lamp.' },
       opacity: { type: 'number', default: 1, min: 0, max: 1, step: 0.05, when: (v) => !isModel(v) },
+      held: { type: 'bool', default: false, label: 'Held in hands', when: (v) => isModel(v) || isSolid(v), help: 'For what the player holds in first person: it is drawn in front of everything, so it never pokes into a wall.' },
       castShadow: { type: 'bool', default: true, label: 'Casts shadow', when: (v) => !isText(v) && !isSprite(v) },
       receiveShadow: { type: 'bool', default: true, label: 'Receives shadow', when: (v) => !isText(v) && !isSprite(v) },
     },
@@ -75,13 +79,19 @@ export const COMPONENTS = {
       life: { type: 'number', default: 1.2, min: 0.05, step: 0.1, label: 'Lifetime' },
       speed: { type: 'number', default: 2, step: 0.1 },
       spread: { type: 'number', default: 25, min: 0, max: 180, step: 1, help: 'Degrees. 0 is a straight jet upward, 180 is every direction.' },
+      picture: { type: 'file', accept: 'image', default: '', label: 'Picture', help: 'Empty is a soft round dot. If there is another picture with the same name and -glow at the end, that is the part that shines, such as the fire in smoke.' },
+      frames: { type: 'number', default: 1, min: 1, max: 16, step: 1, label: 'Film', when: (v) => v.picture, help: 'For a picture that holds a whole film: 8 means 8 pictures across and 8 down. It plays once during the lifetime.' },
+      area: { type: 'number', default: 0, min: 0, step: 0.1, label: 'Start area', help: 'How far around the object they can start, in metres.' },
       size: { type: 'number', default: 0.25, min: 0.01, step: 0.05 },
       endSize: { type: 'number', default: 0, min: 0, step: 0.05, label: 'End size' },
       gravity: { type: 'number', default: 0, step: 0.5 },
+      drag: { type: 'number', default: 0, min: 0, step: 0.5, label: 'Air resistance', help: 'Slows them down after a fast start, like the smoke of an explosion. Try 3.' },
+      stretch: { type: 'number', default: 0, min: 0, step: 0.01, label: 'Streaks', help: 'Draws each one as a streak along its path. Try 0.03 for sparks.' },
       color: { type: 'color', default: '#ffd27a' },
       endColor: { type: 'color', default: '#ff5a36', label: 'End color' },
       opacity: { type: 'number', default: 0.9, min: 0, max: 1, step: 0.05 },
       glow: { type: 'bool', default: true, label: 'Glowing' },
+      brightness: { type: 'number', default: 1, min: 0, max: 100, step: 0.5, help: 'With "Realistic light" switched on, more than 1 really shines. Try 8 for sparks.' },
     },
   },
   sound: {
@@ -101,7 +111,12 @@ export const SETTINGS = {
   skyTop: { type: 'color', default: '#3f86c9', label: 'Sky top' },
   skyHorizon: { type: 'color', default: '#cfe6f2', label: 'Sky horizon' },
   skyGround: { type: 'color', default: '#8a8f86', label: 'Below horizon' },
+  skyPicture: { type: 'file', accept: 'image', default: '', label: 'Sky picture', help: 'A picture that goes all the way around (360 degrees). Leave it empty for the plain colors above.' },
+  skyTurn: { type: 'number', default: 0, step: 5, label: 'Turn the sky', when: (v) => v.skyPicture },
   ambient: { type: 'number', default: 1, min: 0, max: 5, step: 0.05, label: 'Sky light' },
+  realistic: { type: 'bool', default: false, label: 'Realistic light', help: 'Light bounces off walls, glowing things light up the room, corners get soft shade, and bright things glare like in a film. Slower computers do a little less of it by themselves.' },
+  exposure: { type: 'number', default: 1, min: 0.1, max: 5, step: 0.05, label: 'Brightness', when: (v) => v.realistic },
+  bloom: { type: 'number', default: 0.35, min: 0, max: 2, step: 0.05, label: 'Glare', when: (v) => v.realistic, help: 'How much bright things shine beyond their edges.' },
   fog: { type: 'bool', default: false },
   fogColor: { type: 'color', default: '#cfe6f2', label: 'Fog color', when: (v) => v.fog },
   fogNear: { type: 'number', default: 20, min: 0, step: 1, label: 'Fog starts', when: (v) => v.fog },

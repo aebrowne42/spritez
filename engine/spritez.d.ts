@@ -51,6 +51,10 @@ declare module 'spritez' {
     /** Play one of the model's animations. */
     play(name: string, options?: { loop?: boolean; fade?: number; speed?: number }): boolean;
     readonly animations: string[];
+    /** Play several animations at once, mixed and in step: mix({ Run: 0.7, Limp: 0.3 }). Call it every frame. */
+    mix(amounts: Record<string, number>, options?: { fade?: number; speed?: number }): boolean;
+    /** A named piece of the model, such as a bone, a wheel or a door (a three.js object). Move or turn it in lateUpdate, after the animation. */
+    part(name: string): any;
     /** Throw out particles (needs the Particles component). */
     burst(count?: number): void;
     /** Another script on this object, by class or file name. */
@@ -97,6 +101,12 @@ declare module 'spritez' {
     /** Create a copy of a prefab: scene.spawn('Coin', 0, 1, 0) */
     spawn(prefab: string, x: number, y: number, z: number): GameObject;
     spawn(prefab: string, at?: GameObject | Point): GameObject;
+    /** Make an object from a description like the ones in a scene file, without a prefab. `parent` is an object. */
+    add(description: { name?: string; tags?: string[]; parent?: GameObject; position?: number[]; rotation?: number[]; scale?: number[]; mesh?: any; body?: any; light?: any; particles?: any; sound?: any; scripts?: { file: string; props?: any }[] }): GameObject;
+    /** A light that fades out quickly: a shot, an explosion. Give it a place, or an object to stay with. */
+    flash(options: { position: GameObject | Point; color?: string; brightness?: number; range?: number; time?: number }): void;
+    /** Put a picture on a wall or floor where a raycast hit it: a burn, a splat. With `glow` it shines and cools down. */
+    mark(hit: { point: Vec3; normal: Vec3 }, options: { picture: string; size?: number; time?: number; color?: string; glow?: number }): void;
     load(sceneName: string): void;
     restart(): void;
     useCamera(object: GameObject): void;
@@ -110,10 +120,13 @@ declare module 'spritez' {
     button(id: string, label: string, onClick: () => void, options?: { at?: Spot; size?: number }): void;
     /** A bar from 0 to 1. */
     bar(id: string, value: number, options?: { at?: Spot; color?: string; width?: number }): void;
+    /** Your own piece of web page on top of the game. Pictures work as src="assets/logo.png". Returns the element. */
+    html(id: string, html: string, options?: { at?: Spot }): HTMLElement;
     remove(id: string): void;
     clear(): void;
   };
-  type Spot = 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
+  /** 'screen' covers the whole picture, for a crosshair or a red edge. */
+  type Spot = 'screen' | 'top-left' | 'top' | 'top-right' | 'left' | 'center' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
 
   export const audio: {
     play(file: string, options?: { volume?: number; loop?: boolean; pitch?: number }): { stop(): void; volume: number };

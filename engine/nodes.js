@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import { withDefaults, withSettings } from './schema.js';
 import { Particles } from './particles.js';
+import { roundedShape } from './shapes.js';
+import { HELD_SLICE, isRealistic } from './shading.js';
 
 const RAD = Math.PI / 180;
 const geometries = new Map();
@@ -50,6 +52,21 @@ function textTexture(text, color) {
   return texture;
 }
 
+/** For what the player holds: drawn in front of everything, so it never pokes into a wall. Not while editing. */
+let playing = false;
+export const startPlaying = () => { playing = true; };
+const heldLooks = new WeakMap();
+function hold(mesh) {
+  const held = (m) => {
+    if (!heldLooks.has(m)) { const own = m.clone(); own.userData.held = true; heldLooks.set(m, own); }
+    return heldLooks.get(m);
+  };
+  mesh.material = Array.isArray(mesh.material) ? mesh.material.map(held) : held(mesh.material);
+  mesh.castShadow = false;
+  mesh.onBeforeRender = (renderer) => renderer.getContext().depthRange(0, HELD_SLICE);
+  mesh.onAfterRender = (renderer) => renderer.getContext().depthRange(0, 1);
+}
+
 export function buildMesh(data, assets, group) {
   const m = withDefaults('mesh', data);
   const see = { transparent: m.opacity < 1, opacity: m.opacity };
@@ -59,7 +76,15 @@ export function buildMesh(data, assets, group) {
     const attach = (model) => {
       if (!model || holder.userData.gone) return;
       model.scene.traverse((o) => {
-        if (o.isMesh) { o.castShadow = m.castShadow; o.receiveShadow = m.receiveShadow; }
+        if (!o.isMesh) return;
+        o.castShadow = m.castShadow; o.receiveShadow = m.receiveShadow;
+        // Arms and legs can reach outside the pose the model was made in. Leave room, or it vanishes at the edge of the screen.
+        if (o.isSkinnedMesh) {
+          const known = o.geometry.userData;   // measured once: every copy shares its geometry
+          if (!known.reach) { o.computeBoundingSphere(); known.reach = o.boundingSphere; known.reach.radius *= 1.4; }
+          o.boundingSphere = known.reach.clone();
+        }
+        if (m.held && playing) hold(o);
       });
       holder.add(model.scene);
       const mixer = new THREE.AnimationMixer(model.scene);
@@ -82,39 +107,102 @@ export function buildMesh(data, assets, group) {
     return mesh;
   }
 
-  const map = m.texture ? assets.texture(m.texture, m.shape === 'sprite' ? 1 : m.repeat) : null;
+  const tile = m.texture ? m.tile : 0, repeat = m.shape === 'sprite' || tile > 0 ? 1 : m.repeat;
+  const map = m.texture ? assets.texture(m.texture, repeat) : null;
 
   if (m.shape === 'sprite') {
     return new THREE.Sprite(new THREE.SpriteMaterial({ color: m.color, map, transparent: true, opacity: m.opacity, alphaTest: 0.02 }));
   }
 
   const material = new THREE.MeshStandardMaterial({ color: m.color, map, roughness: m.roughness, metalness: m.metalness, ...see });
-  if (m.glow > 0) { material.emissive.set(m.color); material.emissiveIntensity = m.glow; material.emissiveMap = map; }
+  if (map) dressMaterial(material, m, assets.companions(m.texture, repeat));
+  if (m.glow > 0) { material.emissive.set(m.color); material.emissiveIntensity = m.glow; material.emissiveMap ??= map; }
   if (m.shape === 'plane') material.side = THREE.DoubleSide;
-  const mesh = new THREE.Mesh(geometry(m.shape), material);
+  const own = (m.bevel > 0 && ['box', 'cylinder'].includes(m.shape)) || tile > 0;
+  const mesh = new THREE.Mesh(own ? roundedShape(m, group, geometry(m.shape)) : geometry(m.shape), material);
+  mesh.userData.ownGeometry = own;
   mesh.castShadow = m.castShadow;
   mesh.receiveShadow = m.receiveShadow;
+  // Let the sunny side throw the shadow. Otherwise light creeps in where a roof rests on a wall.
+  if (isRealistic() && m.shape !== 'plane') material.shadowSide = THREE.FrontSide;
+  if (m.held && playing) hold(mesh);
   return mesh;
 }
 
-export function playAnimation(group, name, { loop = true, fade = 0.2, speed = 1 } = {}) {
-  const a = group.userData.animation;
-  if (!a) return false;
+/** Adds bumps, shine and shade from the pictures that go with the main one. */
+function dressMaterial(material, m, { normal, orm, rough, metal, ao, glow }) {
+  material.normalMap = normal ?? null;
+  material.roughnessMap = rough ?? orm ?? null;
+  material.metalnessMap = metal ?? orm ?? null;
+  material.aoMap = ao ?? orm ?? null;
+  // With pictures for them, the picture decides. The settings make everything a bit more or less rough.
+  if (material.roughnessMap) material.roughness = Math.min(1, m.roughness / 0.8);
+  if (material.metalnessMap) material.metalness = 1;
+  if (glow) { material.emissiveMap = glow; material.emissive.set('#ffffff'); material.emissiveIntensity = 1; }
+}
+
+function findClip(a, name) {
   const clip = a.clips.find((c) => c.name === name) ?? a.clips.find((c) => c.name.toLowerCase().includes(String(name).toLowerCase()));
-  if (!clip) {
-    a.warned ??= new Set();
-    if (!a.warned.has(name)) console.warn(`No animation called "${name}". This model has: ${a.clips.map((c) => c.name).join(', ') || 'none'}`);
-    a.warned.add(name);
-    return false;
-  }
+  if (clip) return clip;
+  a.warned ??= new Set();
+  if (!a.warned.has(name)) console.warn(`No animation called "${name}". This model has: ${a.clips.map((c) => c.name).join(', ') || 'none'}`);
+  a.warned.add(name);
+  return null;
+}
+
+export function playAnimation(group, name, { loop = true, fade = 0.2, speed = 1 } = {}) {
+  const a = group.userData.animation, clip = a && findClip(a, name);
+  if (!clip) return false;
   const action = a.mixer.clipAction(clip);
+  if (a.mix) {   // from a mixture to a single animation
+    for (const m of a.mix.values()) if (m.action !== action) m.action.fadeOut(fade);
+    a.mix = null;
+    a.current = null;
+  }
   action.timeScale = speed;
   if (a.current === action && (loop || action.isRunning())) return true;
   action.reset().setLoop(loop ? THREE.LoopRepeat : THREE.LoopOnce, Infinity);
+  action.setEffectiveWeight(1);
   action.clampWhenFinished = !loop;
   if (a.current && a.current !== action) a.current.fadeOut(fade);
-  action.fadeIn(a.current ? fade : 0).play();
+  action.fadeIn(a.current || a.mixed ? fade : 0).play();
   a.current = action;
+  return true;
+}
+
+/** Plays several animations at once and in step, for example { Run: 0.7, Limp: 0.3 }. Call it every frame with the amounts you want. */
+export function mixAnimations(group, amounts, { fade = 0.15, speed = 1 } = {}, dt = 0) {
+  const a = group.userData.animation;
+  if (!a) return false;
+  if (!a.mix) {
+    a.current?.fadeOut(fade);
+    a.current = null;
+    a.mix = new Map();
+    a.step = 0;
+    a.mixed = true;
+  }
+  for (const name in amounts) {
+    if (a.mix.has(name)) continue;
+    const clip = findClip(a, name);
+    if (!clip) continue;
+    const action = a.mixer.clipAction(clip).reset().setLoop(THREE.LoopRepeat, Infinity).play();
+    action.timeScale = 0;   // the time is set below, so that feet of different animations touch the ground together
+    a.mix.set(name, { action, long: Math.max(0.01, clip.duration), amount: 0 });
+  }
+  const ease = fade > 0 ? Math.min(1, dt / fade) : 1;
+  let total = 0, long = 0;
+  for (const [name, m] of a.mix) {
+    m.amount += (Math.max(0, amounts[name] ?? 0) - m.amount) * ease;
+    total += m.amount;
+    long += m.amount * m.long;
+  }
+  if (total < 1e-4) return true;
+  a.step = (((a.step + dt * speed * total / long) % 1) + 1) % 1;
+  for (const m of a.mix.values()) {
+    m.action.enabled = true;
+    m.action.setEffectiveWeight(m.amount / total);
+    m.action.time = a.step * m.long;
+  }
   return true;
 }
 
@@ -126,7 +214,8 @@ function buildLight(data) {
     const c = light.shadow.camera;
     c.left = c.bottom = -35; c.right = c.top = 35; c.near = 1; c.far = 220;
     light.shadow.mapSize.set(4096, 4096);
-    light.shadow.normalBias = 0.02;
+    light.shadow.normalBias = isRealistic() ? 0.045 : 0.02;
+    if (isRealistic()) light.shadow.radius = 3;
   } else if (l.type === 'spot') {
     light = new THREE.SpotLight(l.color, l.intensity * 60, l.range, l.angle * RAD, 0.35, 1.6);
     light.target.position.set(0, 0, -1);
@@ -146,6 +235,7 @@ function dispose(object) {
   object.removeFromParent();
   object.traverse?.((o) => {
     if (o.isLight) o.dispose?.();
+    if (o.userData.ownGeometry) o.geometry.dispose();
     if (o.userData.owned) { o.geometry.dispose(); o.material.map?.dispose(); o.material.dispose(); }
   });
 }
@@ -168,12 +258,16 @@ export function setTransform(group, data) {
   group.visible = data.visible !== false;
 }
 
-/** (Re)builds the visible parts of an object: shape, light, camera, particles. */
-export function setParts(group, data, assets, root) {
+/** (Re)builds the visible parts of an object: shape, light, camera, particles. With `lamps`, a point light borrows one of those. */
+export function setParts(group, data, assets, root, lamps = null) {
   clearParts(group);
   const parts = group.userData.parts;
   if (data.mesh) group.add(parts.mesh = buildMesh(data.mesh, assets, group));
-  if (data.light) {
+  const l = data.light && withDefaults('light', data.light);
+  if (lamps && l?.type === 'point' && !l.shadows) {
+    const lamp = lamps.add({ at: group, color: l.color, brightness: l.intensity, range: l.range });
+    parts.lamp = { remove: () => lamps.remove(lamp) };
+  } else if (data.light) {
     parts.light = buildLight(data.light);
     // A sun lives at the scene root and follows the view, so shadows are always sharp near the camera.
     if (parts.light.isDirectionalLight) root.add(parts.light, parts.light.target);
@@ -185,18 +279,20 @@ export function setParts(group, data, assets, root) {
     parts.camera.userData.active = c.active;
   }
   if (data.particles) {
-    parts.particles = new Particles(withDefaults('particles', data.particles));
+    parts.particles = new Particles(withDefaults('particles', data.particles), assets);
     root.add(parts.particles.points);
   }
 }
 
-export function clearParts(group) {
+/** `linger` gets particles that are still in the air, so smoke does not vanish together with the rocket it came from. */
+export function clearParts(group, linger = null) {
   const parts = group.userData.parts;
   group.userData.animation = null;
   if (parts.mesh) dispose(parts.mesh);
   if (parts.light) { parts.light.target?.removeFromParent(); dispose(parts.light); }
+  parts.lamp?.remove();
   if (parts.camera) parts.camera.removeFromParent();
-  if (parts.particles) parts.particles.dispose();
+  if (parts.particles) { if (linger && parts.particles.live.length) linger.add(parts.particles); else parts.particles.dispose(); }
   group.userData.parts = {};
 }
 
@@ -208,10 +304,10 @@ export function isShown(group) {
   return true;
 }
 
-/** Per-frame upkeep for one object: sun position, animation, particles. */
-export function tickNode(group, dt, focus) {
+/** Per-frame upkeep for one object: sun position and particles. The editor also lets it do the animations. */
+export function tickNode(group, dt, focus, animate = true) {
   const { parts, animation } = group.userData;
-  if (animation) animation.mixer.update(dt);
+  if (animation && animate) animation.mixer.update(dt);
   if (parts.light?.isDirectionalLight) {
     const sun = parts.light;
     dir.set(0, 0, -1).applyQuaternion(group.getWorldQuaternion(quat));
@@ -225,8 +321,9 @@ export function tickNode(group, dt, focus) {
 
 /** Sky, sky light and fog. */
 export class Environment {
-  constructor(renderer, scene) {
+  constructor(renderer, scene, assets) {
     this.scene = scene;
+    this.assets = assets;
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.key = '';
   }
@@ -235,9 +332,47 @@ export class Environment {
     const s = withSettings(settings);
     this.scene.environmentIntensity = s.ambient;
     this.scene.fog = s.fog ? new THREE.Fog(s.fogColor, s.fogNear, s.fogFar) : null;
-    const key = s.skyTop + s.skyHorizon + s.skyGround;
+    this.scene.backgroundRotation.y = this.scene.environmentRotation.y = s.skyTurn * RAD;
+    const picture = s.skyPicture && this.assets;
+    const key = picture ? s.skyPicture : s.skyTop + s.skyHorizon + s.skyGround;
     if (key === this.key) return;
     this.key = key;
+    // While a picture loads, the plain colors are there.
+    this.show(this.gradient(s));
+    if (picture) {
+      const url = this.assets.resolve(s.skyPicture);
+      this.assets.track(new THREE.ImageLoader().setCrossOrigin('anonymous').loadAsync(url).then((image) => {
+        if (this.key !== key) return;
+        const sky = new THREE.Texture(image);
+        sky.colorSpace = THREE.SRGBColorSpace;
+        sky.needsUpdate = true;
+        this.show(sky);
+      }, () => console.error(`Could not load the sky picture "${s.skyPicture}"`)));
+    }
+  }
+
+  show(sky) {
+    sky.mapping = THREE.EquirectangularReflectionMapping;
+    this.close();
+    this.scene.background = this.picture = sky;
+    this.light = this.pmrem.fromEquirectangular(sky);
+    this.scene.environment = this.light.texture;
+  }
+
+  /** Lets shiny things reflect the level itself, seen from this spot, instead of only the sky. */
+  reflect(spot) {
+    const seen = this.pmrem.fromScene(this.scene, 0, 0.1, 1000, { size: 256, position: spot });
+    this.seen?.dispose();
+    this.seen = seen;
+    this.scene.environment = seen.texture;
+  }
+
+  close() {
+    this.picture?.dispose(); this.light?.dispose(); this.seen?.dispose();
+    this.picture = this.light = this.seen = null;
+  }
+
+  gradient(s) {
     const canvas = document.createElement('canvas');
     canvas.width = 16; canvas.height = 512;
     const g = canvas.getContext('2d');
@@ -251,11 +386,7 @@ export class Environment {
     g.fillRect(0, 0, 16, 512);
     const sky = new THREE.CanvasTexture(canvas);
     sky.colorSpace = THREE.SRGBColorSpace;
-    sky.mapping = THREE.EquirectangularReflectionMapping;
-    this.scene.background?.dispose?.();
-    this.scene.environment?.dispose?.();
-    this.scene.background = sky;
-    this.scene.environment = this.pmrem.fromEquirectangular(sky).texture;
+    return sky;
   }
 }
 

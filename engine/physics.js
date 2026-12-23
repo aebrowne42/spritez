@@ -33,6 +33,14 @@ export class Physics {
     this.events = new RAPIER.EventQueue(true);
     this.bodies = new Set();
     this.byCollider = new Map();
+    this.early = [];
+  }
+
+  /** Lets rays find everything that was just placed, so scripts can look around in start(). It takes a tiny step (0 makes Rapier crash). */
+  notice() {
+    this.world.timestep = 0.001;
+    this.world.step(this.events);
+    this.events.drainCollisionEvents((...hit) => this.early.push(hit));
   }
 
   add(object, data) {
@@ -165,6 +173,11 @@ export class Physics {
 
   step(dt, emit) {
     if (dt <= 0) return;
+    const report = (h1, h2, started) => {
+      const a = this.byCollider.get(h1), b = this.byCollider.get(h2);
+      if (a && b) this.touch(a, b, started, emit);
+    };
+    for (const hit of this.early.splice(0)) report(...hit);
     this.readScripts();
     const steps = Math.ceil(dt / MAX_STEP);
     const h = dt / steps;
@@ -189,10 +202,7 @@ export class Physics {
         b.rigid.setTranslation(b.stepTo.p, true);
         b.rigid.setRotation(b.stepTo.q, true);
       }
-      this.events.drainCollisionEvents((h1, h2, started) => {
-        const a = this.byCollider.get(h1), b = this.byCollider.get(h2);
-        if (a && b) this.touch(a, b, started, emit);
-      });
+      this.events.drainCollisionEvents(report);
     }
     this.writeNodes();
   }

@@ -7,7 +7,7 @@ export function start(scripts) {
     canvas: document.querySelector('canvas'),
     overlay: document.querySelector('#ui'),
     host: {
-      name, startScene, files: Object.keys(json),
+      name, startScene, files: [...Object.keys(json), ...Object.keys(assets)],
       json: async (path) => { if (!(path in json)) throw new Error('the file is missing'); return structuredClone(json[path]); },
       url: (path) => assets[path] ?? path,
       script: async (path) => { if (!scripts[path]) throw new Error('the file is missing'); return scripts[path]; },

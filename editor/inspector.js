@@ -2,6 +2,7 @@
 import { COMPONENTS, SETTINGS, FILE_TYPES, fileKind, trim, withDefaults, withSettings } from '../engine/schema.js';
 import { attempt, button, h, icon, menuUnder } from './dom.js';
 import { edit, editObject, endMerge, on, selected, store } from './store.js';
+import { companionOf } from '../engine/assets.js';
 import { addFile, animationsOf, assetURL, iconFor } from './viewport.js';
 import { readProps } from './props.js';
 import { openCode } from './code.js';
@@ -78,7 +79,9 @@ function field(key, spec, value, set, redraw) {
   }
   if (spec.type === 'select') return tie(h('select', { onChange: (e) => { set(e.target.value); redraw(); } }, spec.options.map((o) => h('option', { value: o, selected: o === value }, !o ? 'None' : spec.exact ? o : words(o)))));
   if (spec.type === 'file') {
-    const options = store.files.filter((f) => !f.folder && FILE_TYPES[spec.accept].includes(f.path.split('.').pop().toLowerCase())).map((f) => f.path);
+    const all = store.files.filter((f) => !f.folder && FILE_TYPES[spec.accept].includes(f.path.split('.').pop().toLowerCase())).map((f) => f.path);
+    // Pictures such as wall-normal.png come along with wall.png, so they are not a choice.
+    const options = spec.accept === 'image' ? all.filter((f) => !/-\w+\.\w+$/.test(f) || !all.some((p) => companionOf(f, p))) : all;
     if (value && !options.includes(value)) options.unshift(value);
     const el = h('select', { onChange: (e) => { set(e.target.value); redraw(); } }, h('option', { value: '' }, options.length ? 'None' : `No ${spec.accept} files yet`), options.map((o) => h('option', { value: o, selected: o === value }, o.replace(/^assets\//, ''))));
     const r = tie(el);

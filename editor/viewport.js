@@ -2,9 +2,11 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
-import { Assets } from '../engine/assets.js';
+import { Assets, companionOf } from '../engine/assets.js';
 import { Environment, createNode, createRenderer, clearParts, isShown, parentsFirst, setParts, setTransform, tickNode } from '../engine/nodes.js';
-import { fileKind } from '../engine/schema.js';
+import { fileKind, withSettings } from '../engine/schema.js';
+import { useRealisticShading, isRealistic } from '../engine/shading.js';
+import { LiveLight } from './light.js';
 import { addCopies, addObject, editObject, emit, find, on, select, selected, store } from './store.js';
 import { attempt, h, icon, toast } from './dom.js';
 
@@ -17,13 +19,15 @@ const tools = h('div', { class: 'view-tools' });
 const hint = h('div', { class: 'view-hint' }, 'Drag to orbit · Right-drag to look, WASD to fly · Middle-drag to pan · F to focus');
 export const viewport = h('div', { class: 'viewport' }, canvas, tools, hint);
 
-let renderer, environment, gizmo, orbit;
+let renderer, environment, gizmo, orbit, live;
 const world = new THREE.Scene();
 const overlay = new THREE.Group();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 3000);
-const assets = new Assets(assetURL);
+let paths = [];   // of all files in the project
+const assets = new Assets(assetURL, () => paths);
 const nodes = new Map(); // id -> { node, look, marker }
 const raycaster = new THREE.Raycaster();
+raycaster.layers.enableAll();
 let dragging = false;
 let snapping = localStorage.snap === 'on';
 let mode = 'translate';
@@ -61,18 +65,29 @@ export const iconFor = (o) => (o.camera ? 'camera' : o.light ? (o.light.type ?? 
 
 function sync() {
   if (!store.scene) return;
-  environment.apply(store.scene.settings);
+  const settings = withSettings(store.scene.settings);
+  if (settings.realistic !== isRealistic()) {   // every material has to be made again
+    useRealisticShading(settings.realistic);
+    live.close();
+    for (const entry of nodes.values()) entry.look = null;
+    world.traverse((o) => { for (const m of [o.material].flat()) if (m) m.needsUpdate = true; });
+  }
+  environment.apply(settings);
   const alive = new Set(store.scene.objects.map((o) => o.id));
   for (const [id, entry] of nodes) if (!alive.has(id)) removeEntry(id, entry);
   for (const o of parentsFirst(store.scene.objects)) {
     let entry = nodes.get(o.id);
-    if (!entry) nodes.set(o.id, entry = { node: createNode(o), look: null, marker: null });
+    if (!entry) nodes.set(o.id, entry = { node: createNode(o), look: null, marker: null, alive: true });
     const parent = nodes.get(o.parent)?.node ?? world;
     if (entry.node.parent !== parent) parent.add(entry.node);
+    entry.data = o;
+    entry.parent = nodes.get(o.parent) ?? null;
     if (!(dragging && gizmo.object === entry.node)) setTransform(entry.node, o);
-    const look = JSON.stringify([o.mesh, o.light, o.camera, o.particles]);
+    // Rounded edges and pictures with a size are made to measure, so they depend on where it is and how big.
+    const { tile, bevel } = o.mesh ?? {}, measures = tile > 0 ? [o.scale, o.position, o.rotation] : bevel > 0 ? o.scale : null;
+    const look = JSON.stringify([o.mesh, o.light, o.camera, o.particles, measures]);
     if (entry.look !== look) {
-      entry.node.userData.onModel = () => emit('model-ready', o.id);
+      entry.node.userData.onModel = () => { emit('model-ready', o.id); live.changed(); };
       setParts(entry.node, o, assets, world);
       entry.look = look;
     }
@@ -91,9 +106,11 @@ function sync() {
     }
   }
   attachGizmo();
+  live.changed();
 }
 
 function removeEntry(id, entry) {
+  entry.alive = false;
   if (gizmo.object === entry.node) gizmo.detach();
   // Children that are staying get re-attached by sync().
   for (const child of [...entry.node.children]) if (child.userData.id) child.removeFromParent();
@@ -334,31 +351,37 @@ function frame(now) {
     arrow.setDirection(new THREE.Vector3(0, 0, -1).applyQuaternion(entry.node.getWorldQuaternion(new THREE.Quaternion())));
   }
   renderer.setViewport(0, 0, w, t);
-  renderer.render(world, camera);
-  if (data?.camera && entry.node.userData.parts.camera) preview(entry.node.userData.parts.camera, w);
+  const settings = withSettings(store.scene.settings);
+  if (settings.realistic) live.draw(camera, settings, dt); else renderer.render(world, camera);
+  if (data?.camera && entry.node.userData.parts.camera) preview(entry.node.userData.parts.camera, w, settings, dt);
+}
+
+/** Does something while the grid, icons and handles are not there. */
+function aside(fn) {
+  const helper = gizmo.getHelper(), shown = helper.visible;
+  overlay.visible = helper.visible = false;
+  fn();
+  overlay.visible = true;
+  helper.visible = shown;
 }
 
 /** A small picture of what the selected camera sees. */
-function preview(cam, w) {
+function preview(cam, w, settings, dt) {
   const pw = Math.min(300, w * 0.32), ph = pw * 9 / 16;
   cam.aspect = 16 / 9;
   cam.updateProjectionMatrix();
-  overlay.visible = false;
-  const helper = gizmo.getHelper();
-  const shown = helper.visible;
-  helper.visible = false;
   renderer.setScissorTest(true);
   renderer.setScissor(w - pw - 14, 14, pw, ph);
   renderer.setViewport(w - pw - 14, 14, pw, ph);
-  renderer.render(world, cam);
+  const sharp = renderer.getPixelRatio();
+  aside(() => { if (settings.realistic) live.drawSmall(cam, settings, dt, pw * sharp, ph * sharp); else renderer.render(world, cam); });
   renderer.setScissorTest(false);
-  helper.visible = shown;
-  overlay.visible = true;
 }
 
 export function startViewport() {
   renderer = createRenderer(canvas);
-  environment = new Environment(renderer, world);
+  environment = new Environment(renderer, world, assets);
+  live = new LiveLight({ renderer, world, environment, assets, objects: () => [...nodes.values()], aside });
   const grid = new THREE.GridHelper(200, 200, 0x52706a, 0x40544f);
   grid.material.transparent = true;
   grid.material.opacity = 0.45;
@@ -386,7 +409,10 @@ export function startViewport() {
   on('scene', sync);
   on('selection', attachGizmo);
   on('scene-opened', () => { const s = store.selected; store.selected = null; focus(); store.selected = s; });
+  on('files', () => { paths = store.files.map((f) => f.path); });
   on('project', () => {
+    environment.key = '';
+    live.close();
     for (const [id, entry] of [...nodes]) removeEntry(id, entry);
     for (const cache of [assets.textures, assets.models, assets.ready]) cache.clear();
   });
@@ -394,7 +420,9 @@ export function startViewport() {
     const media = changed.filter((p) => ['model', 'image'].includes(fileKind(p)));
     if (!media.length || !store.scene) return;
     for (const p of media) assets.forget(p);
-    for (const o of store.scene.objects) if (media.includes(o.mesh?.model) || media.includes(o.mesh?.texture)) { const e = nodes.get(o.id); if (e) e.look = null; }
+    const uses = (path) => path && media.some((p) => p === path || companionOf(p, path));
+    for (const o of store.scene.objects) if ([o.mesh?.model, o.mesh?.texture, o.particles?.picture].some(uses)) { const e = nodes.get(o.id); if (e) e.look = null; }
+    if (uses(store.scene.settings?.skyPicture)) environment.key = '';
     sync();
   });
   requestAnimationFrame(frame);
