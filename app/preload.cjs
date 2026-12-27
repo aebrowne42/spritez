@@ -14,7 +14,7 @@ contextBridge.exposeInMainWorld('spritez', {
   files: { ...group('files', ['list', 'read', 'write', 'create', 'mkdir', 'rename', 'trash', 'duplicate', 'import', 'importDialog', 'reveal']), onChange: on('files:changed') },
   terminals: { ...group('terminals', ['open', 'write', 'resize', 'kill', 'askFix']), onData: on('terminals:data'), onExit: on('terminals:exit') },
   checkpoints: group('checkpoints', ['list', 'save', 'restore']),
-  game: group('game', ['export', 'log', 'unstick']),
+  game: group('game', ['export', 'preparePublish', 'publish', 'log', 'unstick']),
   app: { ...group('app', ['closeNow', 'closing', 'openLink']), onClosing: on('app:closing') },
   pathOf: (file) => webUtils.getPathForFile(file),
 });

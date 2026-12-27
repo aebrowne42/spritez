@@ -7,6 +7,7 @@ import { checkpoints } from './checkpoints.mjs';
 import { exportGame } from './exporter.mjs';
 import { mime } from './mime.mjs';
 import { at, files, here, HOME, inside, project, projects, walk } from './projects.mjs';
+import { publisher } from './publisher.mjs';
 import { killTerminals, terminals } from './terminals.mjs';
 
 const EDITOR = 'spritez://editor';
@@ -81,6 +82,8 @@ const api = {
   projects, files, checkpoints, terminals,
   game: {
     export: (options) => exportGame(options),
+    preparePublish: () => publisher.prepare(),
+    publish: (options) => publisher.publish(options),
     /** Keeps the output of the latest run where Claude can read it. Also chooses which scene Play starts in. */
     log: async ({ text, scene }) => {
       if (scene !== undefined) here().playScene = scene;

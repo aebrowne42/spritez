@@ -4,8 +4,10 @@
 // Each part starts its own Spritez with throwaway folders, so real games are never touched.
 import { _electron as electron, chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { buildAll } from '../build.mjs';
@@ -24,12 +26,30 @@ async function until(what, check, ms = 10000) {
   throw new Error(`Timed out waiting for ${what} (last: ${last})`);
 }
 
+/** Stands in for GitHub, so that no test can ever publish anything for real. */
+const hub = { calls: [], topics: ['fun'], refuse: null };
+const hubServer = http.createServer(async (q, r) => {
+  const parts = []; for await (const p of q) parts.push(p);
+  const body = Buffer.concat(parts), json = /json/.test(q.headers['content-type'] ?? '') ? JSON.parse(body) : null, what = `${q.method} ${q.url}`;
+  hub.calls.push({ what, json, body });
+  const say = (o, status = 200) => { r.writeHead(status, { 'content-type': 'application/json' }); r.end(status === 204 ? undefined : JSON.stringify(o)); };
+  if (hub.refuse?.test(what)) return say({ message: 'refused by the test' }, 500);
+  if (q.method === 'DELETE') return say(null, 204);
+  if (/\/topics$/.test(q.url)) { if (json) hub.topics = json.names; return say({ names: hub.topics }); }
+  if (/matching-refs/.test(q.url)) return say([{ ref: 'refs/tags/v1' }, { ref: 'refs/tags/v2' }, { ref: 'refs/tags/v2-old' }]);
+  if (what === 'POST /repos/someone/shared-game/releases') return say({ id: 7, upload_url: `${hub.address}/upload/7{?name,label}` }, 201);
+  if (what === 'GET /repos/someone/shared-game') return say({ description: 'Old words', default_branch: 'main', private: false });
+  return say({});
+});
+await new Promise((done) => hubServer.listen(0, '127.0.0.1', done));
+hub.address = `http://127.0.0.1:${hubServer.address().port}`;
+
 async function start(name) {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), `spritez-${name}-`));
   const games = path.join(temp, 'games');
   const app = await electron.launch({
     args: [root, '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'],
-    cwd: root, env: { ...process.env, SPRITEZ_TEST: '1', SPRITEZ_USER_DATA: path.join(temp, 'user'), SPRITEZ_GAMES: games },
+    cwd: root, env: { ...process.env, SPRITEZ_TEST: '1', SPRITEZ_USER_DATA: path.join(temp, 'user'), SPRITEZ_GAMES: games, SPRITEZ_GITHUB_API: hub.address },
   });
   const page = await app.firstWindow();
   const problems = [];
@@ -907,6 +927,53 @@ const parts = {
       await web.screenshot({ path: path.join(shots, 'export.png') });
       assert.deepEqual(errors, []);
     } finally { await browser.close(); }
+  },
+
+  async 'publish'(t) {
+    const { page } = t, publish = '.topbar button:has-text("Publish")', since = (from) => hub.calls.slice(from).map((c) => c.what);
+    await t.create('collector', 'Shared Game');
+    await page.click(publish);
+    await page.waitForSelector('.toast.error:has-text("not on GitHub yet")');
+    const git = (...args) => execFileSync('git', args, { cwd: t.file('Shared Game', '.'), stdio: 'ignore' });
+    git('init'); git('remote', 'add', 'origin', 'https://github.com/someone/shared-game.git');
+
+    // Trying the game out gives a real picture, and sends nothing.
+    await page.click(publish);
+    await page.waitForSelector('dialog img.cover', { timeout: 20000 });
+    const [wide, colors] = await page.evaluate(async () => {
+      const img = document.querySelector('img.cover'); await img.decode();
+      const c = new OffscreenCanvas(64, 36).getContext('2d'); c.drawImage(img, 0, 0, 64, 36);
+      const d = c.getImageData(0, 0, 64, 36).data, seen = new Set(); for (let i = 0; i < d.length; i += 4) seen.add(`${d[i] >> 4},${d[i + 1] >> 4},${d[i + 2] >> 4}`);
+      return [img.naturalWidth, seen.size];
+    });
+    assert(wide >= 1280 && colors > 12, `the picture looks empty (${wide} wide, ${colors} colors)`);
+    assert.equal(await page.locator('.trouble').count(), 0);
+    assert.equal(await page.inputValue('dialog input'), 'Old words');
+    await t.shot('dialog');
+    assert(hub.calls.every((c) => c.what.startsWith('GET ')));
+
+    // Players only see the release after everything is there.
+    let from = hub.calls.length;
+    await page.fill('dialog input', 'Find all the coins');
+    await page.click('dialog button[type=submit]');
+    await page.waitForSelector('.toast:has-text("Published Shared Game v3")');
+    const find = (what) => hub.calls.slice(from).find((c) => c.what.startsWith(what));
+    assert.deepEqual([find('POST /repos/someone/shared-game/releases').json.tag_name, find('POST /repos/someone/shared-game/releases').json.draft], ['v3', true]);
+    assert(find('POST /upload/7?name=shared-game.html').body.includes('window.SPRITEZ='));
+    assert.equal(find('POST /upload/7?name=cover.jpg').body.readUInt16BE(0), 0xffd8);
+    assert.equal(find('PATCH /repos/someone/shared-game').json.description, 'Find all the coins');
+    assert.deepEqual(hub.topics, ['fun', 'spritez-game']);
+    assert.deepEqual([hub.calls.at(-1).what, hub.calls.at(-1).json.draft], ['PATCH /repos/someone/shared-game/releases/7', false]);
+
+    // A game with a mistake says so, and an upload that fails leaves nothing behind.
+    await fs.writeFile(t.file('Shared Game', 'scripts/coin.js'), "import { Script } from 'spritez';\nexport default class Coin extends Script { start() { throw new Error('bad coin'); } }\n");
+    hub.refuse = /cover/; from = hub.calls.length;
+    await page.click(publish);
+    await page.waitForSelector('.trouble:has-text("bad coin")', { timeout: 20000 });
+    await page.click('dialog button[type=submit]');
+    await page.waitForSelector('.toast.error:has-text("refused by the test")');
+    assert.equal(since(from).at(-1), 'DELETE /repos/someone/shared-game/releases/7');
+    hub.refuse = null;
   },
 };
 

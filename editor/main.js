@@ -24,11 +24,12 @@ const restartButton = button('Restart', play, { icon: 'restart', title: 'Start t
 const fps = h('span', { class: 'fps' });
 const undoButton = button('', undo, { icon: 'undo', title: 'Undo (Ctrl+Z)' });
 const redoButton = button('', redo, { icon: 'redo', title: 'Redo (Ctrl+Y)' });
+const publishButton = button('Publish', publishGame, { icon: 'upload', title: 'Put the game on GitHub, for everybody who has Spritezer' });
 const topbar = h('header', { class: 'topbar' },
   h('button', { type: 'button', class: 'brand', title: 'All games', onClick: () => home() }, 'spritez'), projectName, undoButton, redoButton,
   h('div', { class: 'spring' }), playButton, pauseButton, restartButton, fps, h('div', { class: 'spring' }),
   button('Checkpoints', showCheckpoints, { icon: 'history', title: 'Save points you can go back to' }),
-  button('Export', exportGame, { icon: 'share', title: 'Make a file you can share' }));
+  button('Export', exportGame, { icon: 'share', title: 'Make a file you can share' }), publishButton);
 
 onGame(({ playing, paused, fps: rate, stale }) => {
   playButton.replaceChildren(icon(playing ? 'stop' : 'play'), h('span', null, playing ? 'Stop' : 'Play'));
@@ -161,6 +162,32 @@ async function exportGame() {
     const { megabytes } = await api.game.export();
     toast(`Done. One file, ${megabytes.toFixed(1)} MB. Open it in a browser, send it to a friend, or upload it to itch.io.`);
   });
+}
+
+async function publishGame() {
+  const busy = (text) => { publishButton.disabled = !!text; publishButton.querySelector('span').textContent = text || 'Publish'; };
+  await attempt(async () => {
+    if (!await saveAll()) return;
+    await flush();
+    busy('Trying it out…');
+    const made = await api.game.preparePublish();
+    const description = h('input', { type: 'text', value: made.description, maxLength: 200, placeholder: 'What kind of game is it?' });
+    const sure = await dialog({
+      title: `Publish ${made.name}?`, wide: true,
+      body: [made.cover ? h('img', { class: 'cover', src: made.cover, alt: 'The picture players see' }) : h('p', { class: 'note' }, 'There is no picture, so players see the first letter of the name.'),
+        made.problems.length > 0 && h('div', { class: 'trouble', role: 'alert' }, h('strong', null, 'Something went wrong while trying the game:'), made.problems.map((p) => h('p', null, p.slice(0, 300)))),
+        h('label', { class: 'stack' }, 'Description', description),
+        h('p', { class: 'note' }, `Everybody with Spritezer can install it (${made.megabytes.toFixed(1)} MB), and who has it already gets this version by itself. It goes to github.com/${made.repo}, where anyone can see it.`),
+        !made.pushed && h('p', { class: 'note' }, 'Players get the game as it is now. The source code on GitHub is older, because not everything is committed and pushed.'),
+        h('p', { class: 'note' }, 'For a picture of your own, put cover.jpg or cover.png in the folder of the game.')],
+      actions: [{ label: 'Cancel', value: false }, { label: 'Publish', value: true, main: true }],
+    });
+    if (!sure) return;
+    busy('Publishing…');
+    const { tag } = await api.game.publish({ description: description.value });
+    toast(`Published ${made.name} ${tag}. Spritezer shows it the next time it looks for games.`);
+  });
+  busy('');
 }
 
 // ---- keyboard ----
