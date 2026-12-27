@@ -9,7 +9,7 @@ errors, is then in `.spritez/last-run.log`. Read that when something is wrong. `
 
 ## Files
 
-- `project.json`: `name`, `startScene`
+- `project.json`: `name`, `startScene`, and only if the source is private `publish`, see "Sharing the game" below
 - `scenes/*.scene.json`: levels
 - `prefabs/*.prefab.json`: reusable objects to spawn; same format as a scene, first object is the root
 - `scripts/*.js`: behaviour
@@ -154,3 +154,11 @@ export default class Player extends Script {
 - Assigning `position` replaces nothing by reference: use `position.set(x, y, z)`, `position.copy(v)` or `position.x = ...`.
 - `import * as THREE from 'three'` works for advanced effects. No other packages are available.
 - A script that throws is switched off and the error is logged; the rest of the game keeps running.
+
+## Sharing the game
+
+The Publish button sends the exported game to GitHub, as a release that players can download. Normally it goes to the public repo the game is pushed to.
+
+- A public repo also shows every file in `assets`. Some licences allow a model or sound in a finished game, but not passing on the file itself. Then the source has to be in a private repo.
+- For that, push the game to a private repo, make a second, public one with nothing but a README, and write its name into `project.json`: `"publish": "owner/repo"`. Never push the source there.
+- What a game saved on somebody's computer belongs to the repo it was published on. Going on with another one loses it, so keep the page and move the source.

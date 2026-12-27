@@ -39,6 +39,7 @@ const hubServer = http.createServer(async (q, r) => {
   if (/matching-refs/.test(q.url)) return say([{ ref: 'refs/tags/v1' }, { ref: 'refs/tags/v2' }, { ref: 'refs/tags/v2-old' }]);
   if (/^POST \/repos\/\w+\/shared-game\/releases$/.test(what)) return say({ id: 7, upload_url: `${hub.address}/upload/7{?name,label}` }, 201);
   if (/^GET \/repos\/\w+\/shared-game$/.test(what)) return say({ description: 'Old words', default_branch: 'main', private: false });
+  if (what === 'GET /repos/someone/secret') return say({ default_branch: 'main', private: true });
   return say({});
 });
 await new Promise((done) => hubServer.listen(0, '127.0.0.1', done));
@@ -990,6 +991,18 @@ const parts = {
     await t.shot('link');
     await page.click('dialog button[type=submit]');
     await page.waitForSelector('dialog', { state: 'detached' });
+
+    // The source can be in a private repo, and the game on a page of its own. Nothing goes to the private one.
+    git('remote', 'set-url', 'origin', 'https://github.com/someone/secret.git');
+    from = hub.calls.length;
+    await page.click(publish);
+    await page.waitForSelector('.toast.error:has-text("is private")');
+    await page.evaluate(() => window.spritez.projects.update({ publish: 'someone/shared-game' }));
+    await page.click(publish);
+    await page.waitForSelector('dialog img.cover', { timeout: 20000 });
+    await page.click('dialog button[type=submit]');
+    await page.waitForSelector('dialog:has-text("Link to share")');
+    assert.deepEqual(since(from).filter((c) => /secret/.test(c)), ['GET /repos/someone/secret']);
   },
 };
 

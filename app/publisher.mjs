@@ -45,7 +45,13 @@ async function github(token, method, where, body, type) {
   throw Object.assign(new Error(r.status === 401 ? 'GitHub did not accept your sign-in. Push the game once from the terminal, sign in again, and try again.' : `GitHub said no: ${message ?? r.status}`), { status: r.status });
 }
 
+/** Where players get the game: the repo it is pushed to, or the one that `publish` in project.json names, for a game whose source is private. */
 async function repoOf() {
+  const page = project().info.publish;
+  if (page) {
+    if (!/^[\w-]+\/[\w.-]+$/.test(page)) throw new Error(`"publish" in project.json has to look like "name/repo", and not like "${page}".`);
+    return page;
+  }
   const url = existsSync(path.join(project().root, '.git')) ? await git(['remote', 'get-url', 'origin']).catch(() => '') : '';
   const [, owner, name] = /github\.com[/:]([\w-]+)\/([\w.-]+?)(?:\.git)?\/?$/i.exec(url) ?? [];
   if (!name) throw new Error('This game is not on GitHub yet. Ask Claude: "Put this game in a public GitHub repo of its own, and push it."');
@@ -94,7 +100,7 @@ export const publisher = {
     desk.prepared = null;
     const repo = await repoOf(), token = await key();
     const about = await github(token, 'GET', `repos/${repo}`).catch((e) => { throw e.status === 404 ? new Error(`GitHub has no repo called ${repo}, or you may not see it.`) : e; });
-    if (about.private) throw new Error(`The repo ${repo} is private, so players would not see the game. Make it public on GitHub first.`);
+    if (about.private) throw new Error(`The repo ${repo} is private, so players would not see the game. Make it public on GitHub, or ask Claude: "Keep the source of this game private, and publish it on a public page of its own."`);
     const [{ file, megabytes }, own, pushed] = await Promise.all([exportGame({ reveal: false }), ownPicture(), isPushed()]);
     const { picture, problems } = await tryOut(file);
     const cover = own ?? (picture && { name: 'cover.jpg', data: picture });
