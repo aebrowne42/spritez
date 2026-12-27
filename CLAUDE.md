@@ -35,6 +35,7 @@ Plain JavaScript modules, no framework. Electron + three.js + Rapier (physics) +
     the open game in a global. All games share the address `game://project` (so their saves stay put), and a request header says which window is asking.
   - `exporter.mjs` packs a game into one HTML file. `publisher.mjs` tries that file out unseen, takes a picture, and makes a GitHub release of it. The app Spritezer (its own repo) looks for
     public repos with the topic `spritez-game`, and in their latest release for a `.html` file and a `cover.*`: change these only together.
+    It only lists the games of one account (`LISTED` in `publisher.mjs`). Anybody else who publishes gets a link to their own release page instead.
 - `templates/`: starter games. `_all/` is copied into each new game. `_guide.md` becomes `.spritez/GUIDE.md` in every game each time it opens.
 
 ## Rules

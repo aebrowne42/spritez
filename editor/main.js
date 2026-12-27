@@ -24,7 +24,7 @@ const restartButton = button('Restart', play, { icon: 'restart', title: 'Start t
 const fps = h('span', { class: 'fps' });
 const undoButton = button('', undo, { icon: 'undo', title: 'Undo (Ctrl+Z)' });
 const redoButton = button('', redo, { icon: 'redo', title: 'Redo (Ctrl+Y)' });
-const publishButton = button('Publish', publishGame, { icon: 'upload', title: 'Put the game on GitHub, for everybody who has Spritezer' });
+const publishButton = button('Publish', publishGame, { icon: 'upload', title: 'Put the game on GitHub, for others to play' });
 const topbar = h('header', { class: 'topbar' },
   h('button', { type: 'button', class: 'brand', title: 'All games', onClick: () => home() }, 'spritez'), projectName, undoButton, redoButton,
   h('div', { class: 'spring' }), playButton, pauseButton, restartButton, fps, h('div', { class: 'spring' }),
@@ -177,15 +177,24 @@ async function publishGame() {
       body: [made.cover ? h('img', { class: 'cover', src: made.cover, alt: 'The picture players see' }) : h('p', { class: 'note' }, 'There is no picture, so players see the first letter of the name.'),
         made.problems.length > 0 && h('div', { class: 'trouble', role: 'alert' }, h('strong', null, 'Something went wrong while trying the game:'), made.problems.map((p) => h('p', null, p.slice(0, 300)))),
         h('label', { class: 'stack' }, 'Description', description),
-        h('p', { class: 'note' }, `Everybody with Spritezer can install it (${made.megabytes.toFixed(1)} MB), and who has it already gets this version by itself. It goes to github.com/${made.repo}, where anyone can see it.`),
+        h('p', { class: 'note' }, made.listed
+          ? `Everybody with Spritezer can install it (${made.megabytes.toFixed(1)} MB), and who has it already gets this version by itself. It goes to github.com/${made.repo}, where anyone can see it.`
+          : `It goes to your page github.com/${made.repo}, where anyone can download it (${made.megabytes.toFixed(1)} MB) and play it in a browser. You get a link to share.`),
         !made.pushed && h('p', { class: 'note' }, 'Players get the game as it is now. The source code on GitHub is older, because not everything is committed and pushed.'),
         h('p', { class: 'note' }, 'For a picture of your own, put cover.jpg or cover.png in the folder of the game.')],
       actions: [{ label: 'Cancel', value: false }, { label: 'Publish', value: true, main: true }],
     });
     if (!sure) return;
     busy('Publishing…');
-    const { tag } = await api.game.publish({ description: description.value });
-    toast(`Published ${made.name} ${tag}. Spritezer shows it the next time it looks for games.`);
+    const { tag, link } = await api.game.publish({ description: description.value });
+    if (made.listed) { toast(`Published ${made.name} ${tag}. Spritezer shows it the next time it looks for games.`); return; }
+    busy('');
+    await dialog({
+      title: `Published ${made.name} ${tag}`,
+      body: [h('label', { class: 'stack' }, 'Link to share', h('input', { type: 'text', value: link, readOnly: true })),
+        h('p', { class: 'note' }, 'It always shows the newest version. Players download the .html file there, and open it in a browser.')],
+      actions: [{ label: 'Open the page', run: () => attempt(() => api.app.openLink(link)) }, { label: 'Done', main: true, value: true }],
+    });
   });
   busy('');
 }

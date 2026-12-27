@@ -8,6 +8,9 @@ import { exportGame } from './exporter.mjs';
 import { here, project } from './projects.mjs';
 
 const TOPIC = 'spritez-game';
+/** Spritezer only lists the games of this account. Everybody else publishes on their own GitHub page, and shares the link. */
+const LISTED = 'aebrowne42';
+const isListed = (repo) => repo.split('/')[0].toLowerCase() === LISTED;
 // Tests use a server of their own, and must never get to see the real key.
 const TEST = process.env.SPRITEZ_GITHUB_API;
 const API = TEST ?? 'https://api.github.com';
@@ -97,7 +100,7 @@ export const publisher = {
     const cover = own ?? (picture && { name: 'cover.jpg', data: picture });
     // A copy in memory: this is what was tried out, also when somebody exports again in the meantime.
     desk.prepared = { root, repo, name: info.name, about, cover, game: await fs.readFile(file) };
-    return { repo, name: info.name, description: about.description ?? '', megabytes, pushed, problems: [...new Set(problems)].slice(0, 5), cover: cover && `data:image/${cover.name.endsWith('png') ? 'png' : 'jpeg'};base64,${cover.data.toString('base64')}` };
+    return { repo, listed: isListed(repo), name: info.name, description: about.description ?? '', megabytes, pushed, problems: [...new Set(problems)].slice(0, 5), cover: cover && `data:image/${cover.name.endsWith('png') ? 'png' : 'jpeg'};base64,${cover.data.toString('base64')}` };
   },
 
   /** Sends what prepare() made. Players see all of it at once, or nothing. */
@@ -108,7 +111,7 @@ export const publisher = {
     const tags = await hub('GET', `repos/${repo}/git/matching-refs/tags/v`);
     const tag = `v${Math.max(0, ...tags.map((t) => Number(/^refs\/tags\/v(\d+)$/.exec(t.ref)?.[1] ?? 0))) + 1}`;
     const file = `${repo.split('/')[1]}.html`;
-    const release = await hub('POST', `repos/${repo}/releases`, { tag_name: tag, target_commitish: about.default_branch, name, draft: true, body: `Play it with [Spritezer](https://github.com/aebrowne42/spritezer), or download \`${file}\` and open it in a browser.` });
+    const release = await hub('POST', `repos/${repo}/releases`, { tag_name: tag, target_commitish: about.default_branch, name, draft: true, body: `${isListed(repo) ? `Play it with [Spritezer](https://github.com/${LISTED}/spritezer), or download` : 'To play it, download'} \`${file}\` and open it in a browser.` });
     try {
       const upload = (as, data, type) => hub('POST', `${release.upload_url.replace(/\{.*$/, '')}?name=${encodeURIComponent(as)}`, data, type);
       await upload(file, game, 'text/html');
@@ -123,6 +126,6 @@ export const publisher = {
       throw e;
     }
     desk.prepared = null;
-    return { tag };
+    return { tag, link: `https://github.com/${repo}/releases/latest` };
   },
 };

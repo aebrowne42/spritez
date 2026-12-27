@@ -18,8 +18,8 @@ Your games are saved in `Documents\Spritez Games`, one folder each.
 Every game has its own window. Click the spritez logo and pick another game, or start Spritez again, to have several open. Going to the list of games
 closes nothing: Claude and your terminals keep working until you close the window.
 
-**Export** makes one HTML file that plays in any browser. **Publish** puts that file on the game's GitHub repo as a release, where
-[Spritezer](https://github.com/aebrowne42/spritezer), the app for players, finds it. The repo has to be public, and you have to be able to push to it.
+**Export** makes one HTML file that plays in any browser. **Publish** puts that file on the game's GitHub repo as a release, and gives you
+a link to share. The repo has to be public, and you have to be able to push to it. [Spritezer](https://github.com/aebrowne42/spritezer), the app for players, only lists the games of aebrowne42.
 
 | Key | Does |
 | --- | --- |
