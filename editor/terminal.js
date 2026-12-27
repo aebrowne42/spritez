@@ -52,10 +52,6 @@ export function askClaudeToFix() {
   return api.terminals.askFix(running[0]);
 }
 
-export function closeTerminals() {
-  for (const [id, t] of [...open]) { api.terminals.kill(id); open.delete(id); removeDock(t.key); t.term.dispose(); }
-}
-
 api.terminals.onData((id, data) => {
   const t = open.get(id);
   if (t) t.term.write(data); else early.set(id, [...(early.get(id) ?? []), data]);

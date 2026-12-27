@@ -15,6 +15,9 @@ npm start
 
 Your games are saved in `Documents\Spritez Games`, one folder each.
 
+Every game has its own window. Click the spritez logo and pick another game, or start Spritez again, to have several open. Going to the list of games
+closes nothing: Claude and your terminals keep working until you close the window.
+
 | Key | Does |
 | --- | --- |
 | F5 / F6 | Play or stop / pause |

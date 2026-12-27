@@ -2,15 +2,15 @@
 import './style.css';
 import { attempt, button, confirm, dialog, h, icon, toast } from './dom.js';
 import { canRedo, canUndo, deleteSelected, duplicateSelected, flush, on, openProject, redo, store, undo } from './store.js';
-import { startViewport, viewport } from './viewport.js';
+import { setActive, startViewport, viewport } from './viewport.js';
 import { copySelected, hierarchy, pasteCopied } from './hierarchy.js';
 import { inspector } from './inspector.js';
 import { filesPanel } from './files.js';
-import { addTab, middle, showTab } from './tabs.js';
+import { addTab, currentTab, middle, showTab } from './tabs.js';
 import { dock, setDockActions } from './dock.js';
-import { isPlaying, onGame, play, startGamePanel, stop, togglePause, togglePlay } from './game.js';
+import { onGame, play, startGamePanel, stop, togglePause, togglePlay } from './game.js';
 import { saveAll, unsaved } from './code.js';
-import { closeTerminals, openTerminal } from './terminal.js';
+import { openTerminal } from './terminal.js';
 import { launcher } from './launcher.js';
 
 const api = window.spritez;
@@ -25,7 +25,7 @@ const fps = h('span', { class: 'fps' });
 const undoButton = button('', undo, { icon: 'undo', title: 'Undo (Ctrl+Z)' });
 const redoButton = button('', redo, { icon: 'redo', title: 'Redo (Ctrl+Y)' });
 const topbar = h('header', { class: 'topbar' },
-  h('button', { type: 'button', class: 'brand', title: 'All games', onClick: () => leave() }, 'spritez'), projectName, undoButton, redoButton,
+  h('button', { type: 'button', class: 'brand', title: 'All games', onClick: () => home() }, 'spritez'), projectName, undoButton, redoButton,
   h('div', { class: 'spring' }), playButton, pauseButton, restartButton, fps, h('div', { class: 'spring' }),
   button('Checkpoints', showCheckpoints, { icon: 'history', title: 'Save points you can go back to' }),
   button('Export', exportGame, { icon: 'share', title: 'Make a file you can share' }));
@@ -73,21 +73,22 @@ setDockActions(
   button('Claude', () => openTerminal({ claude: true }), { icon: 'claude', kind: 'small', title: 'Open Claude in this game' }),
   button('Terminal', () => openTerminal(), { icon: 'terminal', kind: 'small', title: 'Open a terminal in this game' }),
   button('Improve Spritez', async () => {
-    if (localStorage.improveKnown || await confirm('Improve Spritez with Claude', 'This opens Claude in the source code of Spritez itself, not your game. Ask for a feature, then close and reopen Spritez to get it.', 'Open Claude', false)) {
+    if (localStorage.improveKnown || await confirm('Improve Spritez with Claude', 'This opens Claude in the source code of Spritez itself, not your game. Ask for a feature, then close every Spritez window and start it again to get it.', 'Open Claude', false)) {
       localStorage.improveKnown = 'yes';
       openTerminal({ claude: true, where: 'spritez' });
     }
   }, { icon: 'wrench', kind: 'small', title: 'Ask Claude to change this editor' }));
 
-let editorShown = false;
+// A window has one game, until it is closed. The list of games covers the game without closing it, so terminals keep running.
+let games = null; // the list, while it is shown
+/** `project` is what opening a game gave. If that game is in another window, this one goes back to its own. */
 async function enter(project) {
-  root.replaceChildren(topbar, workspace);
-  if (!editorShown) {
-    editorShown = true;
-    addTab('scene', { label: 'Scene', icon: 'scene', el: viewport });
-    startViewport();
-    startGamePanel();
-  }
+  if (project.elsewhere) { if (store.project) back(); return; }
+  root.append(topbar, workspace);
+  uncover();
+  addTab('scene', { label: 'Scene', icon: 'scene', el: viewport });
+  startViewport();
+  startGamePanel();
   showTab('scene');
   projectName.textContent = project.info.name;
   document.title = `${project.info.name} · Spritez`;
@@ -103,18 +104,23 @@ async function settle() {
   if (answer === 'save') return !!await attempt(saveAll);
   return answer === 'drop';
 }
-async function leave() {
-  if (!await settle()) return;
-  if (isPlaying()) stop();
-  closeTerminals();
-  store.project = null;
-  await api.projects.close();
-  await home();
-}
+/** Shows the list of games. A game that is open stays open behind it. */
 async function home() {
-  document.title = 'Spritez';
-  root.replaceChildren(h('header', { class: 'topbar' }), await launcher(enter));
+  const open = store.project && { name: store.info.name, back };
+  const list = await launcher(enter, open);
+  stop();
+  games?.remove();
+  games = h('div', { class: 'games' }, h('header', { class: 'topbar' }, open && button(`Back to ${open.name}`, back, { icon: 'back' })), list);
+  topbar.hidden = workspace.hidden = true;
+  setActive(false);
+  root.append(games);
 }
+function uncover() {
+  games?.remove();
+  games = null;
+  topbar.hidden = workspace.hidden = false;
+}
+function back() { uncover(); showTab(currentTab()); }
 api.app.onClosing(async () => { api.app.closing(); if (!store.project || await settle()) api.app.closeNow(); });
 
 // ---- checkpoints and export ----
@@ -159,7 +165,7 @@ async function exportGame() {
 
 // ---- keyboard ----
 addEventListener('keydown', (e) => {
-  if (!store.project || document.querySelector('dialog')) return;
+  if (!store.project || games || document.querySelector('dialog')) return;
   if (e.key === 'F5') { e.preventDefault(); togglePlay(); return; }
   if (e.key === 'F6') { e.preventDefault(); togglePause(); return; }
   if (e.target.closest?.('.xterm, .code')) return;
@@ -173,4 +179,5 @@ addEventListener('keydown', (e) => {
 addEventListener('dragover', (e) => e.preventDefault());
 addEventListener('drop', (e) => e.preventDefault());
 
-home();
+const starting = await attempt(api.projects.starting);
+if (starting) await enter(starting); else await home();

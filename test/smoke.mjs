@@ -748,6 +748,109 @@ const parts = {
     assert(!/not recognized|cannot be launched/i.test(await page.locator('.xterm-rows').textContent()));
   },
 
+  async 'keep terminals and open several windows'(t) {
+    const { page, app } = t;
+    const text = () => page.locator('.xterm-rows').textContent();
+    const windows = (n) => until(`${n} windows`, () => app.windows().length === n);
+    const speak = (game, word) => fs.writeFile(t.file(game, 'scripts/spinner.js'), `import { Script } from 'spritez';\nexport default class S extends Script { start() { console.log('this is ${word}'); } }\n`);
+    const says = (p, word) => until(`the game to say ${word}`, async () => (await p.locator('.line.log').allTextContents()).some((l) => l.includes(`this is ${word}`)), 15000);
+
+    await t.create('blank', 'First Game');
+    await page.click('.dock-actions button:has-text("Terminal")');
+    await until('a prompt', async () => /First Game>/.test(await text()), 20000);
+    // Something slow is still busy while the list of games is on screen.
+    await page.keyboard.type('Start-Sleep 2; echo ("still" + "-alive")\r');
+    await page.click('.brand');
+    await page.waitForSelector('.launcher .recent:has-text("First Game") em');
+    assert(!await page.locator('.workspace').isVisible());
+    await t.shot('games');
+    await wait(2500);
+    await page.click('text=Back to First Game');
+    await until('what the terminal did meanwhile', async () => (await text()).includes('still-alive'));
+    await page.click('.xterm');
+    await page.keyboard.type('echo ("typing" + "-works")\r');
+    await until('the terminal to listen', async () => (await text()).includes('typing-works'));
+
+    // Another game gets another window; this one goes back to its own game.
+    await page.click('.brand');
+    await page.fill('#game-name', 'Second Game');
+    await page.click('.template:has(input[value=blank])');
+    await page.click('text=Create game');
+    await windows(2);
+    const other = app.windows().find((w) => w !== page);
+    other.on('pageerror', (e) => t.problems.push(e.stack));
+    other.on('console', (m) => { if (m.type() === 'error' && !other.isClosed()) t.problems.push(m.text()); });
+    await other.waitForSelector('.left .row');
+    assert.equal(await other.locator('.project-name').textContent(), 'Second Game');
+    assert.equal(await page.locator('.project-name').textContent(), 'First Game');
+    assert(await page.locator('.workspace').isVisible());
+
+    // Both play at once, each with its own files, and changes on disk reach the right window.
+    await speak('First Game', 'one');
+    await speak('Second Game', 'two');
+    for (const p of [page, other]) await p.click('.topbar .btn.play');
+    await says(page, 'one');
+    await says(other, 'two');
+    await other.screenshot({ path: path.join(shots, 'second-window.png') });
+    assert(!(await t.lines('log')).some((l) => l.includes('two')));
+    const saved = await page.frames().find((f) => f.url().startsWith('game://')).evaluate(() => { localStorage.shared = 'yes'; return new Promise((r) => setTimeout(() => r(localStorage.shared), 100)); });
+    assert.equal(saved, 'yes');
+    await until('saves to be shared', () => other.frames().find((f) => f.url().startsWith('game://')).evaluate(() => localStorage.shared === 'yes'));
+    for (const p of [page, other]) await p.click('.topbar .btn.play');
+    const level = t.file('Second Game', 'scenes/main.scene.json'), data = JSON.parse(await fs.readFile(level, 'utf8'));
+    data.objects.push({ id: 'newcomer', name: 'Newcomer' });
+    await fs.writeFile(level, JSON.stringify(data));
+    await other.waitForSelector('.row:has-text("Newcomer")');
+    assert.equal(await page.locator('.row:has-text("Newcomer")').count(), 0);
+
+    // A game that is open somewhere is never opened twice.
+    await other.click('.brand');
+    await other.click('.recent:has-text("First Game")');
+    await other.waitForSelector('.left .row');
+    assert.equal(app.windows().length, 2);
+
+    // Starting Spritez again gives a window to choose a game in. Doing it twice does not give two.
+    for (let i = 0; i < 2; i++) { await app.evaluate(({ app: a }) => { a.emit('second-instance'); }); await windows(3); }
+    const third = app.windows().find((w) => w !== page && w !== other);
+    await third.waitForSelector('.launcher');
+    await third.evaluate(() => { window.close(); });
+    await windows(2);
+
+    // Closing one window leaves the other one, and its terminal, alone.
+    await other.evaluate(() => { window.close(); });
+    await windows(1);
+    await page.click('.dock .tab button:has-text("Terminal")');
+    await page.keyboard.type('echo ("not" + "-disturbed")\r');
+    await until('the first terminal', async () => (await text()).includes('not-disturbed'));
+  },
+
+  async 'recover from a frozen game with several windows'(t) {
+    const { page, app } = t;
+    // Straight to the windows: the test tool gives up on a page as soon as the game inside it is ended.
+    const ask = (game, code) => app.evaluate(({ BrowserWindow }, [g, c]) => BrowserWindow.getAllWindows().find((w) => w.getTitle().startsWith(g)).webContents.executeJavaScript(c), [game, code]);
+    const press = (game) => ask(game, "{ const b = document.querySelector('.topbar .btn.play'); b.click(); b.textContent; }");
+    const runs = (game) => until(`${game} to run`, () => ask(game, "/^[1-9]\\d* fps/.test(document.querySelector('.fps').textContent)"), 15000);
+    const explained = (game) => ask(game, "document.querySelector('.console-lines').textContent.includes('stopped responding')");
+    await t.create('blank', 'Stuck Game');
+    await fs.writeFile(t.file('Stuck Game', 'scripts/spinner.js'), "import { Script } from 'spritez';\nexport default class S extends Script { start() { this.after(0.5, () => { console.log('looping'); this.after(0.3, () => { for (;;); }); }); } }\n");
+    await page.click('.brand');
+    await page.fill('#game-name', 'Fine Game');
+    await page.click('.template:has(input[value=blank])');
+    await page.click('text=Create game');
+    const other = await until('the other window', () => app.windows().find((w) => w !== page));
+    await other.waitForSelector('.left .row');
+    await press('Fine Game');
+    await runs('Fine Game');
+    await press('Stuck Game');
+    await until('the loop', () => ask('Stuck Game', "document.querySelector('.console-lines').textContent.includes('looping')"), 15000);
+    // Games may share a process, so the fine one can be stuck too. Both editors must still answer, and stopping has to be enough.
+    await until('the explanation', () => explained('Stuck Game'), 12000);
+    for (const game of ['Stuck Game', 'Fine Game']) assert.equal(await press(game), 'Play');
+    await press('Fine Game');
+    await runs('Fine Game');
+    for (const game of ['Stuck Game', 'Fine Game']) assert.equal(await ask(game, "document.querySelector('.project-name').textContent"), game);
+  },
+
   async 'terminal, checkpoints, export'(t) {
     const { page } = t;
     await t.create('collector', 'Tools Test');

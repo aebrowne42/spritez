@@ -1,5 +1,6 @@
 // Game projects on disk: creating, opening, reading, writing and watching files.
 import { app, dialog, shell } from 'electron';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -7,10 +8,12 @@ import path from 'node:path';
 export const HOME = path.resolve(import.meta.dirname, '..');
 const IGNORED = new Set(['.git', '.spritez', 'node_modules', 'export', '.vscode', '.claude']);
 
-export const project = { root: null, info: null };
-let watcher = null;
-let onChange = () => {};
-export const setWatcher = (fn) => { onChange = fn; };
+// Every window has one game of its own, and a "desk" with everything that belongs to it (see main.mjs).
+// Work for a window runs inside at(desk, ...), also after an await, so code in here only has to say project().
+const desks = new AsyncLocalStorage();
+export const at = (desk, fn) => desks.run(desk, fn);
+export const here = () => desks.getStore();
+export const project = () => here().project;
 
 const gamesFolder = () => process.env.SPRITEZ_GAMES ?? path.join(app.getPath('documents'), 'Spritez Games');
 const recentsFile = () => path.join(app.getPath('userData'), 'recent.json');
@@ -18,9 +21,9 @@ const readJSON = (file, fallback) => { try { return JSON.parse(readFileSync(file
 
 /** Turns a project path into a real one, refusing anything outside the project. */
 export function inside(rel) {
-  if (!project.root) throw new Error('No project is open');
-  const full = path.resolve(project.root, String(rel));
-  const back = path.relative(project.root, full);
+  if (!project().root) throw new Error('No project is open');
+  const full = path.resolve(project().root, String(rel));
+  const back = path.relative(project().root, full);
   if (back.startsWith('..') || path.isAbsolute(back)) throw new Error(`"${rel}" is outside the project`);
   if (back.split(path.sep)[0].toLowerCase() === '.git') throw new Error('The .git folder is off limits');
   return full;
@@ -45,7 +48,7 @@ function freeName(folder, name) {
   return out;
 }
 
-export async function walk(dir = project.root, base = '') {
+export async function walk(dir = project().root, base = '') {
   const out = [];
   for (const e of await fs.readdir(dir, { withFileTypes: true })) {
     if (IGNORED.has(e.name)) continue;
@@ -57,7 +60,10 @@ export async function walk(dir = project.root, base = '') {
 }
 
 export const projects = {
-  list: () => readJSON(recentsFile(), []).map((root) => ({ root, name: readJSON(path.join(root, 'project.json'), null)?.name })).filter((p) => p.name),
+  list: () => readJSON(recentsFile(), []).map((root) => ({ root, name: readJSON(path.join(root, 'project.json'), null)?.name, open: !!here().holding(root) })).filter((p) => p.name),
+
+  /** The game a new window was opened for, if any. */
+  starting() { const root = here().starting; here().starting = null; return root ? projects.open(root) : null; },
 
   templates: () => readdirSync(path.join(HOME, 'templates'), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('_'))
     .map((e) => ({ id: e.name, ...readJSON(path.join(HOME, 'templates', e.name, 'template.json'), {}) })).sort((a, b) => a.order - b.order),
@@ -78,12 +84,15 @@ export const projects = {
     return projects.open(root);
   },
 
+  /** Opens a game in this window. If this window already has one, or another window has that game, it is shown there: { elsewhere: true }. */
   open(root) {
     root = path.resolve(String(root));
     const info = readJSON(path.join(root, 'project.json'), null);
     if (!info?.name) throw new Error('That folder is not a Spritez game (it has no project.json)');
-    projects.close();
-    Object.assign(project, { root, info });
+    const holder = here().holding(root);
+    if (holder) { holder.show(); return { elsewhere: true }; }
+    if (project().root) { here().openWindow(root); return { elsewhere: true }; }
+    here().project = { root, info };
     // The guide Claude reads belongs to the editor, so it always matches the current engine.
     mkdirSync(path.join(root, '.spritez'), { recursive: true });
     cpSync(path.join(HOME, 'templates', '_guide.md'), path.join(root, '.spritez', 'GUIDE.md'));
@@ -101,23 +110,23 @@ export const projects = {
   forget(root) { writeFileSync(recentsFile(), JSON.stringify(readJSON(recentsFile(), []).filter((p) => p !== root))); },
 
   close() {
-    watcher?.close();
-    watcher = null;
-    Object.assign(project, { root: null, info: null });
+    here().watcher?.close();
+    Object.assign(here(), { watcher: null, project: { root: null, info: null } });
   },
 
   async update(changes) {
     const file = inside('project.json');
-    project.info = { ...readJSON(file, project.info), ...changes };
-    await fs.writeFile(file, `${JSON.stringify(project.info, null, 2)}\n`);
-    return project.info;
+    project().info = { ...readJSON(file, project().info), ...changes };
+    await fs.writeFile(file, `${JSON.stringify(project().info, null, 2)}\n`);
+    return project().info;
   },
 };
 
 function startWatching(root) {
+  const desk = here(), { project } = desk;
   const changed = new Set();
   let timer = null, lost = false;
-  watcher = watch(root, { recursive: true }, (_type, name) => {
+  desk.watcher = watch(root, { recursive: true }, (_type, name) => {
     if (name) {
       const rel = slashes(name);
       if (IGNORED.has(rel.split('/')[0])) return;
@@ -125,15 +134,15 @@ function startWatching(root) {
     } else lost = true;   // so much changed at once that Windows forgot what it was
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      if (project.root !== root) return;
+      if (desk.project !== project) return;
       if (lost) { lost = false; for (const f of await walk(root).catch(() => [])) if (!f.folder) changed.add(f.path); }
-      if (project.root !== root) return;
+      if (desk.project !== project) return;
       if (changed.has('project.json')) project.info = readJSON(path.join(root, 'project.json'), project.info);
-      onChange([...changed], project.info);
+      desk.send('files:changed', [...changed], project.info);
       changed.clear();
     }, 120);
   });
-  watcher.on('error', () => {});
+  desk.watcher.on('error', () => {});
 }
 
 export const files = {
@@ -149,7 +158,7 @@ export const files = {
     }
     await fs.mkdir(path.dirname(file), { recursive: true });
     // Write beside the file and swap, so a crash can never leave it half written.
-    const temp = path.join(project.root, '.spritez', `write-${process.pid}-${Math.random().toString(36).slice(2)}`);
+    const temp = path.join(project().root, '.spritez', `write-${process.pid}-${Math.random().toString(36).slice(2)}`);
     await fs.writeFile(temp, text);
     try { await fs.rename(temp, file); } catch { await fs.writeFile(file, text); await fs.rm(temp, { force: true }); }
     return { saved: true };
@@ -175,7 +184,7 @@ export const files = {
   /** Renames or moves, and fixes every scene, prefab and project setting that mentioned the old path. */
   async rename(from, to) {
     const a = inside(from), b = inside(to);
-    if (a === project.root) throw new Error('The project folder cannot be moved from here');
+    if (a === project().root) throw new Error('The project folder cannot be moved from here');
     to.split('/').forEach(checkName);
     if (existsSync(b) && a.toLowerCase() !== b.toLowerCase()) throw new Error(`"${to}" already exists`);
     await fs.mkdir(path.dirname(b), { recursive: true });
@@ -187,13 +196,13 @@ export const files = {
       const next = text.replaceAll(`"${from}"`, `"${to}"`).replaceAll(`"${from}/`, `"${to}/`);
       if (next !== text) await fs.writeFile(file, next);
     }
-    project.info = readJSON(inside('project.json'), project.info);
-    return project.info;
+    project().info = readJSON(inside('project.json'), project().info);
+    return project().info;
   },
 
   async trash(rel) {
     const file = inside(rel);
-    if (file === project.root || rel === 'project.json') throw new Error('The game needs that file');
+    if (file === project().root || rel === 'project.json') throw new Error('The game needs that file');
     await shell.trashItem(file);
   },
 

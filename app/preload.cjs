@@ -10,11 +10,11 @@ const on = (channel) => (fn) => { ipcRenderer.on(channel, (_e, ...args) => fn(..
 const group = (prefix, names) => Object.fromEntries(names.map((n) => [n, call(`${prefix}:${n}`)]));
 
 contextBridge.exposeInMainWorld('spritez', {
-  projects: group('projects', ['list', 'templates', 'create', 'open', 'openFolder', 'forget', 'close', 'update']),
+  projects: group('projects', ['list', 'templates', 'create', 'open', 'openFolder', 'forget', 'starting', 'update']),
   files: { ...group('files', ['list', 'read', 'write', 'create', 'mkdir', 'rename', 'trash', 'duplicate', 'import', 'importDialog', 'reveal']), onChange: on('files:changed') },
   terminals: { ...group('terminals', ['open', 'write', 'resize', 'kill', 'askFix']), onData: on('terminals:data'), onExit: on('terminals:exit') },
   checkpoints: group('checkpoints', ['list', 'save', 'restore']),
-  game: group('game', ['export', 'log']),
+  game: group('game', ['export', 'log', 'unstick']),
   app: { ...group('app', ['closeNow', 'closing', 'openLink']), onClosing: on('app:closing') },
   pathOf: (file) => webUtils.getPathForFile(file),
 });

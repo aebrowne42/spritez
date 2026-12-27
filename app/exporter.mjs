@@ -26,7 +26,7 @@ export async function exportGame({ reveal = true } = {}) {
       assets[f] = `data:${mime(f)};base64,${(await fs.readFile(inside(f))).toString('base64')}`;
     }
   }
-  if (!json[project.info.startScene]) throw new Error(`The start scene (${project.info.startScene}) is missing`);
+  if (!json[project().info.startScene]) throw new Error(`The start scene (${project().info.startScene}) is missing`);
   for (const s of scripts) if (!files.includes(s)) throw new Error(`A scene uses ${s}, which does not exist`);
 
   const entry = `import { start } from ${JSON.stringify(path.join(HOME, 'engine/exported.js'))};
@@ -36,7 +36,7 @@ start({ ${[...scripts].map((s) => `${JSON.stringify(s)}: () => import(${JSON.str
     alias: { spritez: path.join(HOME, 'engine/index.js') }, nodePaths: [path.join(HOME, 'node_modules')],
   }).catch((e) => { throw new Error(e.errors?.map((x) => `${x.location?.file ? `${path.basename(x.location.file)}:${x.location.line} ` : ''}${x.text}`).join('\n') || e.message); });
 
-  const { name, startScene } = project.info;
+  const { name, startScene } = project().info;
   const safe = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
   const title = name.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
@@ -44,7 +44,7 @@ start({ ${[...scripts].map((s) => `${JSON.stringify(s)}: () => import(${JSON.str
 <body><canvas tabindex="0"></canvas><div id="ui"></div>
 <script>window.SPRITEZ=${safe({ name, startScene, json, assets })}</script>
 <script>${result.outputFiles[0].text}</script></body></html>`;
-  const out = path.join(project.root, 'export', `${path.basename(project.root)}.html`);
+  const out = path.join(project().root, 'export', `${path.basename(project().root)}.html`);
   await fs.mkdir(path.dirname(out), { recursive: true });
   await fs.writeFile(out, html);
   if (reveal) shell.showItemInFolder(out);

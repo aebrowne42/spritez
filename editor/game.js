@@ -19,10 +19,11 @@ let log = [];
 let logTimer = null;
 let previous = null;
 let heard = 0; // when the game last said anything
+let stuck = false; // it has said nothing for so long that Stop has to end its process
+let ending = null; // while a stuck game is being ended
 const watchers = [];
 export const onGame = (fn) => watchers.push(fn);
 const tell = (extra = {}) => { for (const fn of watchers) fn({ playing: !!frame, paused, ...extra }); };
-export const isPlaying = () => !!frame;
 
 const idle = () => h('div', { class: 'game-idle' }, h('p', null, 'Press Play to try your game.'), button('Play', play, { icon: 'play', kind: 'play' }));
 
@@ -32,6 +33,7 @@ export async function play() {
     await flush();
     if (!store.files.some((f) => f.path.endsWith('.scene.json'))) { toast('Make a scene first.'); return; }
     remove();
+    await ending;
     log = [];
     errors = 0;
     previous = null;
@@ -47,7 +49,12 @@ export async function play() {
     tell();
   });
 }
-function remove() { frame?.remove(); frame = null; }
+function remove() {
+  if (frame && (stuck || (heard && Date.now() - heard > 2500))) ending = api.game.unstick().catch(() => {});
+  frame?.remove();
+  frame = null;
+  stuck = false;
+}
 export function stop() {
   if (!frame) return;
   remove();
@@ -106,6 +113,7 @@ addEventListener('message', (e) => {
   if (!frame || e.source !== frame.contentWindow || !e.data?.spritez) return;
   const { type } = e.data;
   heard = Date.now();
+  stuck = false;
   if (type === 'log') print(['log', 'info', 'warn', 'error'].includes(e.data.level) ? e.data.level : 'log', e.data.text);
   if (type === 'fps') tell({ fps: Number(e.data.fps) });
   if (type === 'key') { if (e.data.key === 'F5') stop(); else togglePause(); }
@@ -113,10 +121,13 @@ addEventListener('message', (e) => {
 
 // A running game reports every second. Silence means a script is stuck.
 setInterval(() => {
-  if (!frame || !heard || Date.now() - heard < 5000) return;
+  if (!frame || !heard || document.hidden || Date.now() - heard < 5000) return;
   heard = 0;
-  print('error', 'The game has stopped responding. A script is probably stuck in a "for" or "while" loop that never ends. Press Stop, then fix the loop.');
+  stuck = true;
+  print('error', 'The game has stopped responding. A script is probably stuck in a "for" or "while" loop that never ends. Press Stop, then fix the loop. (If another Spritez window is playing too, the loop may be in that game. Stop it there, then restart this one.)');
 }, 1000);
+// Windows slows down a game nobody can see, so being quiet in a covered window means nothing.
+addEventListener('visibilitychange', () => { if (heard) heard = Date.now(); });
 
 const welcome = () => h('p', { class: 'empty' }, 'Messages and errors from your game show up here. Use console.log() in a script to print something.');
 

@@ -7,13 +7,13 @@ import { project } from './projects.mjs';
 const FIX = ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', '-c', 'core.longpaths=true'];
 
 const git = (...args) => new Promise((resolve, reject) => {
-  execFile('git', [...FIX, ...args], { cwd: project.root, windowsHide: true, maxBuffer: 1 << 26 }, (error, out, err) => {
+  execFile('git', [...FIX, ...args], { cwd: project().root, windowsHide: true, maxBuffer: 1 << 26 }, (error, out, err) => {
     if (!error) return resolve(out.trim());
     reject(new Error(error.code === 'ENOENT' ? 'Checkpoints need Git, which is not installed (git-scm.com)' : err.trim() || error.message));
   });
 });
 
-const started = () => existsSync(path.join(project.root, '.git'));
+const started = () => existsSync(path.join(project().root, '.git'));
 
 async function commit(message, always) {
   await git('add', '-A');
