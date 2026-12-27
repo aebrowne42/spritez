@@ -152,6 +152,8 @@ export class Script {
 
 export const time = { now: 0, delta: 0, scale: 1 };
 
+const off = new WeakSet();   // scripts that made a mistake and were switched off
+
 class Game {
   objects = new Map();
   scripts = [];
@@ -457,7 +459,7 @@ stage.traverse((o) => { o.visible = true; });
 
   /** Run a script method. A script that throws is switched off, so one mistake does not flood the console. */
   call(script, method, arg) {
-    if (script.broken || !script.object.alive || typeof script[method] !== 'function') return;
+    if (off.has(script) || !script.object.alive || typeof script[method] !== 'function') return;
     try {
       const result = script[method](arg);
       if (result instanceof Promise) result.catch((e) => this.fail(script, method, e));
@@ -466,7 +468,7 @@ stage.traverse((o) => { o.visible = true; });
 
   fail(script, method, e) {
     if (!script.object.alive) return;
-    script.broken = true;
+    off.add(script);
     console.error(`${script.file} stopped working on "${script.object.name}", in ${method}():\n${e?.stack ?? e}`);
   }
 
@@ -595,7 +597,7 @@ stage.traverse((o) => { o.visible = true; });
     for (const t of [...this.timers]) {
       if ((t.left -= dt) > 0) continue;
       if (t.repeat) t.left += t.seconds; else this.timers.delete(t);
-      if (t.script.broken || !t.script.object.alive) continue;
+      if (off.has(t.script) || !t.script.object.alive) continue;
       try { t.fn.call(t.script); } catch (e) { this.fail(t.script, 'timer', e); }
     }
     for (const s of [...this.scripts]) this.call(s, 'update', dt);

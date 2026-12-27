@@ -318,6 +318,7 @@ const parts = {
           const feel = (x) => scene.raycast(vec(x, 1, 5), vec(0, 0, -1), 20)?.distance;
           say('a late model is solid where it says so', near(feel(58), 4.75) && near(feel(62), 4.75) && feel(60) === undefined);
           say('a late script starts', globalThis.late === 'Gate');
+          say('a script may have something called broken', globalThis.named === 1);
           say('not solid', feel(70) === undefined && !o('Door').solid); o('Door').solid = true; this.after(0.1, () => say('solid again', near(feel(70), 4.5)));
           const twin = scene.add({ name: 'Twin', position: [64, 0, 0], mesh: { shape: 'model', model: 'assets/gate.glb' } }); gate.tint('#ff0000', 0.5);
           say('tint', gate.part('Body').material.userData.tint?.value.w === 0.5 && !twin.part('Body').material.userData.tint);
@@ -333,6 +334,7 @@ const parts = {
     await fs.writeFile(path.join(dir, 'scripts/hit.js'), script('onCollide(o) { if (o.name === "Wall") globalThis.collided = (globalThis.collided ?? 0) + 1; }'));
     await fs.writeFile(path.join(dir, 'scripts/bad.js'), script('update() { this.nothing.here = 1; }'));
     await fs.writeFile(path.join(dir, 'scripts/late.js'), script('start() { globalThis.late = this.object.name; }'));
+    await fs.writeFile(path.join(dir, 'scripts/named.js'), script('start() { globalThis.named = 1; }\n  broken() {}'));
     await fs.writeFile(path.join(dir, 'assets/gate.glb'), sampleModel([-2, 2].map((x) => ({ name: `Solid ${x}`, at: [x, 0, 0], scale: [0.5, 1, 0.5] }))));
     await fs.writeFile(path.join(dir, 'prefabs/Thing.prefab.json'), JSON.stringify({ objects: [{ id: 'thing', name: 'Thing' }, { id: 'part', parent: 'thing', mesh: {} }] }));
     const box = { mesh: { shape: 'box' } }, cap = { mesh: { shape: 'capsule' }, body: { type: 'character' } };
@@ -347,7 +349,7 @@ const parts = {
       { id: 'ghost', name: 'Ghost', position: [30, 1.1, 0], ...cap }, { id: 'veil', name: 'Veil', tags: ['ghostly'], position: [32, 2, 0], scale: [1, 4, 4], ...box, body: {} }, { id: 'stop', name: 'Stop', position: [37, 2, 0], scale: [1, 4, 4], ...box, body: {} },
       { id: 'door', name: 'Door', position: [70, 1, 0], ...box, scale: [2, 2, 1], body: {} },
       { id: 'small', name: 'Small', position: [-10, 3, 0], mesh: { shape: 'capsule' }, body: { type: 'character', wide: 0.5, tall: 1 } },
-      { id: 'look', name: 'Looker' }, { id: 'bad', name: 'Bad', scripts: [{ file: 'scripts/bad.js' }] },
+      { id: 'look', name: 'Looker' }, { id: 'bad', name: 'Bad', scripts: [{ file: 'scripts/bad.js' }] }, { id: 'named', name: 'Named', scripts: [{ file: 'scripts/named.js' }] },
     ] }));
     await page.waitForSelector('.row:has-text("Climber")');
     await t.play();
@@ -356,7 +358,7 @@ const parts = {
     if (process.env.VERBOSE) console.log((await t.lines('log')).filter((l) => l.includes('slip')).join());
     const results = (await t.lines('log')).filter((l) => /PASS|FAIL/.test(l));
     assert.deepEqual(results.filter((l) => l.includes('FAIL')), []);
-    assert.equal(results.length, 23);
+    assert.equal(results.length, 24);
     // The broken script reports once, names the line, and the log is there for Claude.
     const errors = await t.lines('error');
     assert.equal(errors.length, 1);
@@ -430,16 +432,22 @@ const parts = {
           say('water', near(scene.waterAt(-20, 0), 2) && scene.waterAt(20, 0) === 0, scene.waterAt(-20, 0));
           say('rays hit the hill', near(scene.raycast(vec(17, 20, 2), vec(0, -1, 0), 50)?.point.y, scene.groundAt(17, 2)));
           const ball = scene.find('Ball'), walker = scene.find('Walker'), turned = ball.rotation.clone();
+          // See-through things: one deep in the water, one above it but further away.
+          const drawn = this.drawn = [], glass = { shape: 'box', opacity: 0.5 }, watch = (name, o) => o.node.traverse((m) => { if (m.isMesh) { const own = m.onBeforeRender; m.onBeforeRender = (...a) => { drawn.push(name); own.apply(m, a); }; } });
+          watch('above', scene.add({ position: [-20, 1, -6], mesh: glass })); watch('water', scene.find('Water')); watch('under', scene.add({ position: [-20, -2, 0], mesh: glass }));
           say('rotation as numbers', turned.y === ball.rotation.y && ball.rotation.toArray().length === 3);
           this.after(1.5, () => {
             const trees = [];
             scene.three.traverse((o) => { if (o.isInstancedMesh && o.geometry.attributes.position.count < 40) for (let i = 0; i < o.count; i++) { const m = o.instanceMatrix.array, x = m[i * 16 + 12], z = m[i * 16 + 14]; trees.push({ deep: scene.waterAt(x, z), off: Math.abs(m[i * 16 + 13] - scene.groundAt(x, z)) }); } });
             say('trees stand on dry ground', trees.length > 5 && trees.every((k) => k.deep < 0.1 && k.off < 0.3), JSON.stringify([trees.length, Math.max(...trees.map((k) => k.deep)), Math.max(...trees.map((k) => k.off))]));
+            const pictures = drawn.join(' ').split('next').map((p) => p.trim()).filter(Boolean).slice(-9);
+            say('water is drawn after what is under it and before what is above it', pictures.length === 9 && pictures.every((p) => p === 'under water above'), pictures[0]);
             say('stands on the hill', walker.grounded && near(walker.position.y, 6, 0.3), walker.position.y);
             ball.push(5, 0, 0); ball.stop();
             this.after(0.05, () => { say('stop', Math.hypot(ball.velocity.x, ball.velocity.z) < 0.5); console.log('DONE'); });
           });
         }
+        update() { this.drawn.push('next'); }
       }`);
     const land = (id, x, z, size, more) => ({ id, name: id, position: [x, more.y ?? 0, z], scale: [size, 1, size], land: { edge: 6, ...more.land } });
     await fs.writeFile(path.join(dir, 'scenes/main.scene.json'), JSON.stringify({ settings: { realistic: true, haze: 0.3 }, objects: [
@@ -463,7 +471,7 @@ const parts = {
     await t.shot('running');
     const results = (await t.lines('log')).filter((l) => /PASS|FAIL/.test(l));
     assert.deepEqual(results.filter((l) => l.includes('FAIL')), []);
-    assert.equal(results.length, 11);
+    assert.equal(results.length, 12);
     assert.deepEqual(await t.lines('error'), []);
     assert.deepEqual(await t.lines('warn'), []);
   },

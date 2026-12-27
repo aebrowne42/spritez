@@ -421,5 +421,21 @@ export function waterMesh(object, ground) {
   mesh.receiveShadow = true;
   mesh.userData.ownGeometry = mesh.userData.ownMaterial = true;
   mesh.renderOrder = 1;
+  g.computeBoundingBox();
+  mesh.userData.half = new THREE.Box3().copy(g.boundingBox).applyMatrix4(node.matrixWorld).getSize(new THREE.Vector3()).multiplyScalar(0.5);
+  pools.add(mesh); g.addEventListener('dispose', () => pools.delete(mesh));
   return mesh;
 }
+
+const pools = new Set(), middle = new THREE.Vector3(), origin = new THREE.Vector3();   // all the water there is
+
+/** When something see-through is drawn: before the water when it is under it, after the water when it is above it. Water has 1. Who gave a thing a renderOrder has decided it. */
+function rank({ object, geometry, renderOrder }) {
+  if (renderOrder || !pools.size) return renderOrder;
+  middle.copy(object.isSprite ? origin : geometry.boundingSphere?.center ?? origin).applyMatrix4(object.matrixWorld);
+  for (const { matrixWorld: { elements: at }, userData: { half } } of pools) if (middle.y < at[13] && Math.abs(middle.x - at[12]) < half.x && Math.abs(middle.z - at[14]) < half.z) return 0;
+  return 1.5;
+}
+
+/** See-through things are drawn from far to near, as three.js does it. The middle of a lake says nothing about that, so water gets its place by height. */
+export const drawOrder = (a, b) => a.groupOrder - b.groupOrder || rank(a) - rank(b) || b.z - a.z || a.id - b.id;

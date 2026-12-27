@@ -8,6 +8,7 @@ import { roundedShape } from './shapes.js';
 import { HELD_SLICE, isRealistic } from './shading.js';
 import { helperOf, inWind } from './plants.js';
 import { fineDetail } from './detail.js';
+import { drawOrder } from './ground.js';
 import { Limbs } from './limbs.js';
 
 const RAD = Math.PI / 180;
@@ -491,6 +492,7 @@ export function createRenderer(canvas) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.setTransparentSort(drawOrder);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   return renderer;
 }
