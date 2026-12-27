@@ -10,15 +10,22 @@ Plain JavaScript modules, no framework. Electron + three.js + Rapier (physics) +
 
 ## Layout
 
-- `engine/` runs in games, and everything that draws (`nodes.js`, `assets.js`, `schema.js`, `particles.js`, `shapes.js` and the light below) also runs in the editor's scene view, so both look the same.
+- `engine/` runs in games, and everything that draws (`nodes.js`, `assets.js`, `schema.js`, `particles.js`, `shapes.js`, the outdoors and the light below) also runs in the editor's scene view, so both look the same.
   - `schema.js`: every setting an object can have, as data. It drives the inspector, defaults and engine. **Most new features start here.**
   - `nodes.js` scene JSON to three.js · `runtime.js` game loop, objects, script API · `physics.js` · `input.js` · `audio.js` · `ui.js`
-  - `shapes.js` rounded edges and pictures with a real size · `lamps.js` lights that come and go · `marks.js` burns and splats on walls
+  - `shapes.js` rounded edges and pictures with a real size · `lamps.js` lights that come and go · `marks.js` burns and splats on walls · `limbs.js` a movement on some limbs only, and bones that scripts bend
+  - Outdoors: `ground.js` hilly ground, land shapes, painting, water · `plants.js` grass and crowds of models, wind, the parts of a model file (Far, Solid, Shade) ·
+    `outdoors.js` keeps them together, for the game and the editor: it plants, leaves out what is far away, and draws the still picture of far shadows ·
+    `detail.js` fine detail on big models. `runtime.js` and `editor/viewport.js` both only talk to `Outdoors`.
   - "Realistic light" (scene setting `realistic`, off by default): `bounce.js` sends rays through the level on the graphics card and keeps the light in a grid of
-    points · `shading.js` lets every material read that grid · `effects.js` corner shade, glare, brightness, smooth edges, and less of it on slow computers ·
+    points (up to 1.5 million, half a metre apart in a normal level; points inside walls, rocks or the ground have no say) · `shading.js` lets every material read that grid · `effects.js` corner shade, glare, brightness, smooth edges, and less of it on slow computers ·
     `batch.js` draws still things that look alike in one go. `editor/light.js` runs the same four in the scene view, a little per frame after each edit.
+  - Day and night (scene setting `dayNight`, off by default): `daylight.js` knows where the sun and the moon are and the colors of every hour. Working out the bounced light again for every
+    hour would take far too long, so its grid holds parts (sky above, horizon, lamps, the sun at seven places) that are mixed for the hour, because light simply adds up · `sky.js` draws sky, clouds, stars and moon.
+  - `rooms.js` (part `room`): the insides of houses, in the same scene but far away. Each is lit by itself and only drawn while the camera is in it. `rooms.only(place, draw)` is the way to draw one place.
   - Every kind of material costs a moment the first time it is drawn. `rehearse()` in `runtime.js` draws one of everything behind the loading screen;
-    make sure new materials and effects are part of that, or the game stutters at the first shot.
+    make sure new materials and effects are part of that, or the game stutters at the first shot. three.js throws a self-written shader away together
+    with the last material that uses it, so `particles.js` keeps its materials for the next emitter.
   - `play.js` starts a game in the editor, `exported.js` starts an exported one
   - `spritez.d.ts` describes the script API for autocomplete
 - `editor/` is the interface. `store.js` holds the open scene (undo, autosave, reloading when files change on disk). Change scenes only through `edit()`/`editObject()`.

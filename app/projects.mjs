@@ -116,14 +116,17 @@ export const projects = {
 
 function startWatching(root) {
   const changed = new Set();
-  let timer = null;
+  let timer = null, lost = false;
   watcher = watch(root, { recursive: true }, (_type, name) => {
-    if (!name) return;
-    const rel = slashes(name);
-    if (IGNORED.has(rel.split('/')[0])) return;
-    changed.add(rel);
+    if (name) {
+      const rel = slashes(name);
+      if (IGNORED.has(rel.split('/')[0])) return;
+      changed.add(rel);
+    } else lost = true;   // so much changed at once that Windows forgot what it was
     clearTimeout(timer);
-    timer = setTimeout(() => {
+    timer = setTimeout(async () => {
+      if (project.root !== root) return;
+      if (lost) { lost = false; for (const f of await walk(root).catch(() => [])) if (!f.folder) changed.add(f.path); }
       if (project.root !== root) return;
       if (changed.has('project.json')) project.info = readJSON(path.join(root, 'project.json'), project.info);
       onChange([...changed], project.info);

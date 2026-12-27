@@ -19,17 +19,18 @@ export async function exportGame({ reveal = true } = {}) {
       if (problem) throw new Error(`${f}: ${problem}`);
       json[f] = data;
       for (const o of data.objects) for (const s of o.scripts ?? []) scripts.add(s.file);
-    } else if (['model', 'image', 'audio'].includes(kind)) {
+    } else if (f.endsWith('.js')) {
+      // Scripts can add objects with other scripts: scene.add({ scripts: [{ file: 'scripts/spark.js' }] })
+      for (const [, s] of (await fs.readFile(inside(f), 'utf8')).matchAll(/['"`](scripts\/[^'"`\n]+\.js)['"`]/g)) if (files.includes(s)) scripts.add(s);
+    } else if (['model', 'image', 'audio', 'font'].includes(kind)) {
       assets[f] = `data:${mime(f)};base64,${(await fs.readFile(inside(f))).toString('base64')}`;
     }
   }
   if (!json[project.info.startScene]) throw new Error(`The start scene (${project.info.startScene}) is missing`);
   for (const s of scripts) if (!files.includes(s)) throw new Error(`A scene uses ${s}, which does not exist`);
 
-  const list = [...scripts];
   const entry = `import { start } from ${JSON.stringify(path.join(HOME, 'engine/exported.js'))};
-${list.map((s, i) => `import * as s${i} from ${JSON.stringify(inside(s))};`).join('\n')}
-start({ ${list.map((s, i) => `${JSON.stringify(s)}: s${i}`).join(', ')} });`;
+start({ ${[...scripts].map((s) => `${JSON.stringify(s)}: () => import(${JSON.stringify(inside(s))})`).join(', ')} });`;
   const result = await build({
     stdin: { contents: entry, resolveDir: HOME }, bundle: true, write: false, minify: true, format: 'iife', target: 'chrome110', logLevel: 'silent', legalComments: 'none', keepNames: true,
     alias: { spritez: path.join(HOME, 'engine/index.js') }, nodePaths: [path.join(HOME, 'node_modules')],

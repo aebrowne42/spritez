@@ -28,7 +28,10 @@ class Audio {
     return buffers.get(path);
   }
 
-  /** Play a sound file. Returns { stop(), volume }. */
+  /** Load sounds ahead, so that the very first one is not late. */
+  prepare(...paths) { for (const p of paths.flat()) this.load(p); }
+
+  /** Play a sound file. Returns { stop(), volume, playing }. */
   play(path, { volume = 1, loop = false, pitch = 1 } = {}) {
     const c = ready();
     const gain = c.createGain();
@@ -39,6 +42,7 @@ class Audio {
       stop() { this.stopped = true; this.source?.stop(); gain.disconnect(); audio.playing.delete(this); },
       get volume() { return gain.gain.value; },
       set volume(v) { gain.gain.value = v; },
+      get playing() { return audio.playing.has(this); },
     };
     this.playing.add(handle);
     this.load(path).then((buffer) => {

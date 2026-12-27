@@ -64,6 +64,22 @@ const FRAGMENT = `
     gl_FragColor = vec4((body + light) * soft, additive > 0.5 ? 0.0 : c.a * soft);
   }`;
 
+// Materials that are not used now, for the next emitter. Throwing the last one away would throw its shader away too, and making that again takes long enough to see.
+const spare = { lit: [], plain: [] };
+
+function material(lit, own) {
+  const old = spare[lit ? 'lit' : 'plain'].pop();
+  if (old) { for (const [name, { value }] of Object.entries(own)) old.uniforms[name].value = value; return old; }
+  return new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    uniforms: lit ? { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...shared, ...own } : own,
+    defines: lit ? { LIT: '' } : {},
+    lights: lit,
+    vertexShader: VERTEX, fragmentShader: FRAGMENT,
+  });
+}
+
 /** One emitter. Particles live in world space, so they trail behind moving objects. */
 export class Particles {
   constructor(options, assets) {
@@ -85,14 +101,7 @@ export class Particles {
       map: { value: map ?? nothing }, fire: { value: (map && assets.companions(options.picture).glow) ?? nothing }, film: { value: map ? 1 : 0 },
       across: { value: map ? Math.max(1, Math.round(options.frames)) : 1 }, shine: { value: options.brightness }, additive: { value: options.glow ? 1 : 0 },
     };
-    this.points = new THREE.Mesh(g, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false,
-      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-      uniforms: lit ? { ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights), ...shared, ...own } : own,
-      defines: lit ? { LIT: '' } : {},
-      lights: lit,
-      vertexShader: VERTEX, fragmentShader: FRAGMENT,
-    }));
+    this.points = new THREE.Mesh(g, material(lit, own));
     this.points.receiveShadow = true;
     this.points.frustumCulled = false;
     this.points.raycast = () => {};
@@ -159,6 +168,6 @@ export class Particles {
   dispose() {
     this.points.removeFromParent();
     this.points.geometry.dispose();
-    this.points.material.dispose();
+    spare[this.points.material.lights ? 'lit' : 'plain'].push(this.points.material);
   }
 }

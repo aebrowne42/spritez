@@ -3,7 +3,7 @@ import { COMPONENTS, SETTINGS, FILE_TYPES, fileKind, trim, withDefaults, withSet
 import { attempt, button, h, icon, menuUnder } from './dom.js';
 import { edit, editObject, endMerge, on, selected, store } from './store.js';
 import { companionOf } from '../engine/assets.js';
-import { addFile, animationsOf, assetURL, iconFor } from './viewport.js';
+import { addFile, animationsOf, assetURL, iconFor, partsOf } from './viewport.js';
 import { readProps } from './props.js';
 import { openCode } from './code.js';
 import { newScript } from './files.js';
@@ -127,6 +127,10 @@ function drawObject(o) {
       if (key === 'mesh' && name === 'animation') {
         const names = animationsOf(id);
         if (names.length) return field(name, { ...spec, type: 'select', exact: true, options: ['', ...names] }, values[name], set, draw);
+      }
+      if (name === 'part' && values.model) {
+        const names = partsOf(values.model), kinds = key === 'plants' ? [...new Set(names.map((n) => n.split('-')[0]))].filter((k) => names.filter((n) => n.startsWith(k)).length > 1) : [];
+        if (names.length > 1) return field(name, { ...spec, type: 'select', exact: true, options: [...new Set(['', ...kinds, ...names, values[name]])] }, values[name], set, draw);
       }
       return field(name, spec, values[name], set, draw);
     });

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { withDefaults } from './schema.js';
 import { geometry } from './nodes.js';
+import { helperOf } from './plants.js';
 
 const MAX_STEP = 1 / 50;
 const SKIN = 0.02;
@@ -13,6 +14,17 @@ const s = new THREE.Vector3();
 const m = new THREE.Matrix4();
 const box = new THREE.Box3();
 const ZERO = { x: 0, y: 0, z: 0 };
+
+/** The slope of the ground, if a character that just moved touched nothing but ground. */
+function groundOnly(controller) {
+  let slope = null;
+  for (let i = 0; i < controller.numComputedCollisions(); i++) {
+    const n = controller.computedCollision(i)?.normal1;
+    if (!n || n.y < 0.7) return null;
+    if (!slope || n.y < slope.y) slope = n;
+  }
+  return slope;
+}
 
 /** The steady spin that turns one rotation into another in h seconds. */
 function spinBetween(from, to, h) {
@@ -77,8 +89,7 @@ export class Physics {
   buildCollider(body) {
     const { options: o, object } = body;
     if (body.collider) {
-      this.byCollider.delete(body.collider.handle);
-      this.world.removeCollider(body.collider, true);
+      for (const c of [body.collider, ...(body.more ?? [])]) { this.byCollider.delete(c.handle); this.world.removeCollider(c, true); }
     }
     const desc = this.shape(body, object.data.mesh)
       .setFriction(o.friction).setRestitution(o.bounce)
@@ -88,6 +99,17 @@ export class Physics {
     if (o.type === 'dynamic') desc.setMass(o.mass);
     body.collider = this.world.createCollider(desc, body.rigid);
     this.byCollider.set(body.collider.handle, body);
+    // A wood is one object with many trunks.
+    body.more = (object.node.userData.parts.solids ?? []).flatMap(({ geometry: g, places }) => places.map((place) => {
+      const at = new Float32Array(g.attributes.position.count * 3);
+      for (let i = 0; i < at.length; i += 3) p.fromBufferAttribute(g.attributes.position, i / 3).applyMatrix4(place).sub(body.position).toArray(at, i);
+      const trunk = RAPIER.ColliderDesc.convexHull(at);
+      if (!trunk) return null;
+      const c = this.world.createCollider(trunk.setFriction(o.friction).setTranslation(0, 0, 0), body.rigid);
+      this.byCollider.set(c.handle, body);
+      return c;
+    }).filter(Boolean));
+    if (body.off) this.setSolid(body, false);
   }
 
   shape(body, mesh) {
@@ -97,9 +119,19 @@ export class Physics {
     const look = mesh?.shape ?? 'box';
     let kind = body.options.shape;
 
+    // A character of a given size. A model stands on its own position, other shapes are centred on it.
+    const { type, wide: fat, tall } = body.options;
+    if (type === 'character' && fat > 0 && tall > 0) return C.capsule(Math.max(0, (tall * y - fat * wide) / 2), fat * wide / 2).setTranslation(0, look === 'model' ? tall * y / 2 : 0, 0);
+
+    const { land, solids } = body.object.node.userData.parts;
+    if (land) return C.heightfield(land.nz, land.nx, land.heights, { x: land.size.x, y: 1, z: land.size.z });
+    if (solids) return C.ball(0.01).setTranslation(0, -1000, 0);   // the trunks follow in buildCollider
+
     if (look === 'model') {
       const part = body.object.node.userData.parts.mesh;
       const points = this.points(part, body.object.node);
+      // The model says itself what is solid. With "mesh" exactly those parts, so a house can have an open door.
+      if (points.own && !(kind === 'mesh' && ['static', 'kinematic'].includes(type))) return C.convexHull(points.vertices) ?? C.cuboid(x / 2, y / 2, z / 2);
       if (kind === 'mesh' && points.vertices.length) {
         return body.options.type === 'static' || body.options.type === 'kinematic'
           ? C.trimesh(points.vertices, points.indices)
@@ -146,9 +178,11 @@ export class Physics {
     node.updateWorldMatrix(true, true);
     node.matrixWorld.decompose(p, q, s);
     const toLocal = new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1)).invert();
-    const v = new THREE.Vector3();
-    part.traverse((o) => {
-      if (!o.isMesh) return;
+    const v = new THREE.Vector3(), all = [];
+    const visit = (o, helper) => { helper = helperOf(o.name) ?? helper; if (o.isMesh) all.push({ o, helper }); for (const c of o.children) visit(c, helper); };
+    visit(part, null);
+    const own = all.some((a) => a.helper === 'solid');
+    all.filter((a) => a.helper === (own ? 'solid' : null)).forEach(({ o }) => {
       const start = vertices.length / 3;
       const pos = o.geometry.attributes.position;
       m.multiplyMatrices(toLocal, o.matrixWorld);
@@ -160,12 +194,12 @@ export class Physics {
       const index = o.geometry.index;
       for (let i = 0; i < (index ? index.count : pos.count); i++) indices.push(start + (index ? index.getX(i) : i));
     });
-    return { vertices: new Float32Array(vertices), indices: new Uint32Array(indices) };
+    return { vertices: new Float32Array(vertices), indices: new Uint32Array(indices), own };
   }
 
   remove(body) {
     if (!this.bodies.delete(body)) return;
-    this.byCollider.delete(body.collider.handle);
+    for (const c of [body.collider, ...(body.more ?? [])]) this.byCollider.delete(c.handle);
     if (body.controller) this.world.removeCharacterController(body.controller);
     this.world.removeRigidBody(body.rigid);
     for (const other of body.touching) other.touching.delete(body);
@@ -238,8 +272,19 @@ export class Physics {
     this.world.propagateModifiedBodyPositionsToColliders();
   }
 
+  setSolid(body, on) {
+    body.off = !on;
+    for (const c of [body.collider, ...(body.more ?? [])]) c.setEnabled(on);
+    if (!on) for (const other of body.touching) { other.touching.delete(body); body.touching.delete(other); }
+  }
+
   walk(b, h, emit) {
-    const c = b.controller;
+    if (b.off) return;
+    const c = b.controller, now = b.rigid.translation();
+    // Who stands still on something that stays where it is, stays there too. Five times a second it is worked out anyway, in case something has changed.
+    const { rest } = b;
+    if (rest && (rest.left -= h) > 0 && !b.walk.x && !b.walk.z && b.velocity.y <= 0 && Math.hypot(rest.x - now.x, rest.y - now.y, rest.z - now.z) < 1e-3 && this.bodies.has(rest.on) && !rest.on.off) { b.velocity.set(0, 0, 0); return; }
+    b.rest = null;
     b.velocity.x = b.walk.x;
     b.velocity.z = b.walk.z;
     b.velocity.y = Math.max(-60, b.velocity.y - this.gravity * b.options.gravityScale * h);
@@ -258,8 +303,19 @@ export class Physics {
       ride = c.computedMovement();
       if (!rising) c.enableSnapToGround(0.25);
     }
-    c.computeColliderMovement(b.collider, move, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS);
-    const go = c.computedMovement();
+    // Some things do not stop this character: see passThrough.
+    const solid = b.passes?.length ? (other) => !this.byCollider.get(other.handle)?.object.tags.some((t) => b.passes.includes(t)) : undefined;
+    c.computeColliderMovement(b.collider, move, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, solid);
+    let go = c.computedMovement();
+    // Now and then it refuses to move for one frame, just because it touches the ground. Then try again along the ground, a hair higher.
+    if (!rising && Math.hypot(go.x, go.z) < Math.hypot(move.x, move.z) * 0.97) {
+      const n = groundOnly(c);
+      if (n) {
+        const into = move.x * n.x + move.y * n.y + move.z * n.z;
+        c.computeColliderMovement(b.collider, { x: move.x - n.x * into, y: move.y - n.y * into + 0.006, z: move.z - n.z * into }, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS, undefined, solid);
+        go = c.computedMovement();
+      }
+    }
     b.rigid.setNextKinematicTranslation({ x: at.x + go.x + ride.x, y: at.y + go.y + ride.y, z: at.z + go.z + ride.z });
     b.grounded = c.computedGrounded() && !rising;
     if (b.grounded && b.velocity.y < 0) b.velocity.y = 0;
@@ -277,6 +333,7 @@ export class Physics {
       const half = (shape.halfHeight ?? 0) + (shape.radius ?? shape.halfExtents?.y ?? 0.5);
       const under = this.cast(b.collider.translation(), DOWN, half + 0.35, b);
       if (under) hits.add(under.body);
+      if (under?.body.options.type === 'static' && Math.hypot(go.x, go.y, go.z) < 1e-5 && !b.walk.x && !b.walk.z) b.rest = { x: at.x, y: at.y, z: at.z, on: under.body, left: 0.2 };
       // Near an edge the ray can miss, so fall back to whatever is being touched.
       b.carrier = under ? (under.body.options.type === 'kinematic' ? under.body : null) : [...hits].find((x) => x.options.type === 'kinematic') ?? null;
     }

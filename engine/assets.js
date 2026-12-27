@@ -4,13 +4,38 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneModel } from 'three/addons/utils/SkeletonUtils.js';
 
 // Extra pictures that make a surface lifelike. For "wall.webp" they are called "wall-normal.webp", "wall-orm.webp" and so on.
-const COMPANIONS = ['normal', 'orm', 'rough', 'metal', 'ao', 'glow'];
+const COMPANIONS = ['normal', 'orm', 'rough', 'metal', 'ao', 'glow', 'height'];
 
 /** Is this file one of the extra pictures of that picture? Then this returns which: 'normal', 'orm' and so on. */
 export function companionOf(file, picture) {
   const base = picture.replace(/\.\w+$/, '-');
   const kind = file.startsWith(base) && file.slice(base.length).replace(/\.\w+$/, '');
   return COMPANIONS.includes(kind) ? kind : null;
+}
+
+/** Thin things with holes in the picture, seen from both sides, are leaves: light shines through them and their edges are soft. */
+function leaves(scene) {
+  scene.traverse((o) => { for (const m of [o.material].flat()) if (m?.alphaTest > 0 && m.side === THREE.DoubleSide) { m.userData.leaf = true; m.alphaToCoverage = true; if (m.map) m.map.anisotropy = 8; } });
+}
+
+/** Materials whose name starts with "Night" glow only when it is dark, such as lit windows. "Day" ones glow with the light of the sky, such as a window seen from inside. */
+function hours(scene) {
+  scene.traverse((o) => { for (const m of [o.material].flat()) { const when = /^(night|day)/i.exec(m?.name ?? '')?.[1]; if (when) m.userData.glowAt = when.toLowerCase(); } });
+}
+
+/** A copy with bones of its own. Parts that shared one skeleton still do, so its bones go to the graphics card once and not for every shirt and shoe. */
+function copyWhole(source) {
+  const scene = cloneModel(source), from = [], to = [], shared = new Map();
+  source.traverse((o) => { if (o.isSkinnedMesh) from.push(o); });
+  scene.traverse((o) => { if (o.isSkinnedMesh) to.push(o); });
+  from.forEach(({ skeleton }, i) => { if (shared.has(skeleton)) to[i].skeleton = shared.get(skeleton); else shared.set(skeleton, to[i].skeleton); });
+  return scene;
+}
+
+/** A named thing in a model file that holds several. */
+export function findPart(scene, part) {
+  const name = THREE.PropertyBinding.sanitizeNodeName(part);
+  return scene.children.find((c) => c.name.toLowerCase() === name.toLowerCase()) ?? scene.getObjectByName(name);
 }
 
 export class Assets {
@@ -62,24 +87,34 @@ export class Assets {
     return found;
   }
 
-  /** Resolves to { scene, animations }, a fresh copy each time, or null if it failed. */
-  model(path) {
+  /** Loads a model file without making a copy, so that it is there when it is needed. */
+  fetchModel(path) {
     if (!this.models.has(path)) {
       this.models.set(path, this.track(this.gltf.loadAsync(this.resolve(path)).then(
-        (gltf) => { this.ready.set(path, gltf); return gltf; },
+        (gltf) => { leaves(gltf.scene); hours(gltf.scene); this.ready.set(path, gltf); return gltf; },
         () => { console.error(`Could not load the model "${path}"`); return null; },
       )));
     }
-    return this.models.get(path).then((gltf) => gltf && this.copy(gltf));
+    return this.models.get(path);
   }
 
-  modelNow(path) {
+  /** Resolves to { scene, animations }, a fresh copy each time, or null if it failed. With `part`, only that part of the file is copied. */
+  model(path, part = '') { return this.fetchModel(path).then((gltf) => gltf && this.copy(gltf, part)); }
+
+  modelNow(path, part = '') {
     const gltf = this.ready.get(path);
-    return gltf ? this.copy(gltf) : null;
+    return gltf ? this.copy(gltf, part) : null;
   }
 
-  copy(gltf) {
-    return { scene: cloneModel(gltf.scene), animations: gltf.animations };
+  copy(gltf, part = '') {
+    // A file can hold fifty things. Copying them all to use one takes long when there are hundreds of objects.
+    const one = part ? findPart(gltf.scene, part) : null;
+    let bones = false;
+    one?.traverse((o) => { if (o.isSkinnedMesh) bones = true; });   // these need the whole file
+    if (!one || bones) return { scene: copyWhole(gltf.scene), animations: gltf.animations };
+    const scene = new THREE.Group();
+    scene.add(one.clone(true));
+    return { scene, animations: gltf.animations };
   }
 
   /** Forget a file so the next use loads it again (it changed on disk). */

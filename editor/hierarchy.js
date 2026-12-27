@@ -22,6 +22,18 @@ export function addItems(parent) {
   return [
     { heading: 'Solid shapes' },
     ...SHAPES.map((s) => ({ label: s === 'plane' ? 'Floor' : cap(s), icon: s, run: add(s === 'plane' ? 'Floor' : cap(s), { mesh: { shape: s, color: '#d8ddd6' }, body: { type: 'static' }, ...(s === 'plane' && { scale: [20, 1, 20] }) }, s === 'plane' ? 0 : s === 'capsule' ? 1 : 0.5) })),
+    { heading: 'Outdoors' },
+    { label: 'Ground', icon: 'ground', run: add('Ground', { scale: [80, 1, 80], tags: ['solid'], ground: {}, body: { type: 'static' } }) },
+    { label: 'Hill', icon: 'hill', run: add('Hill', { scale: [16, 1, 16], land: { kind: 'hill' } }) },
+    { label: 'Valley', icon: 'valley', run: add('Valley', { scale: [60, 1, 60], land: { kind: 'valley', height: 10, edge: 12, crags: 3, round: false } }) },
+    { label: 'Flat place', icon: 'flat', run: add('Flat place', { scale: [8, 1, 8], land: { kind: 'flat', edge: 4, round: false, clear: true } }) },
+    { label: 'Path', icon: 'path', run: () => {
+      const at = spotAhead();
+      addCopies([{ id: 'path', name: 'Path', land: { kind: 'path', height: -0.1, edge: 1.5, paint: 1, clear: true } }, ...[[-8, 0, 3], [0, 0, -1], [8, 0, 2]].map((p, i) => ({ id: `point-${i}`, name: `Point ${i + 1}`, parent: 'path', position: p }))], { parent, position: parent ? [0, 0, 0] : at });
+    } },
+    { label: 'Grass', icon: 'grass', run: add('Grass', { scale: [30, 1, 30], plants: {} }) },
+    { label: 'Trees and bushes', icon: 'plants', run: add('Trees', { scale: [30, 1, 30], plants: { kind: 'model', amount: 2, size: 1, see: 0, solid: true } }) },
+    { label: 'Water', icon: 'water', run: add('Water', { scale: [30, 1, 30], water: {} }) },
     { heading: 'Everything else' },
     { label: 'Text', icon: 'text', run: add('Text', { mesh: { shape: 'text', text: 'Hello' } }, 1) },
     { label: 'Picture', icon: 'image', run: add('Picture', { mesh: { shape: 'sprite' } }, 1) },

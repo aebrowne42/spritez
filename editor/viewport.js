@@ -6,6 +6,7 @@ import { Assets, companionOf } from '../engine/assets.js';
 import { Environment, createNode, createRenderer, clearParts, isShown, parentsFirst, setParts, setTransform, tickNode } from '../engine/nodes.js';
 import { fileKind, withSettings } from '../engine/schema.js';
 import { useRealisticShading, isRealistic } from '../engine/shading.js';
+import { Outdoors } from '../engine/outdoors.js';
 import { LiveLight } from './light.js';
 import { addCopies, addObject, editObject, emit, find, on, select, selected, store } from './store.js';
 import { attempt, h, icon, toast } from './dom.js';
@@ -17,9 +18,10 @@ const round = (n) => Math.round(n * 1e4) / 1e4 || 0;
 const canvas = h('canvas', { tabIndex: 0, 'aria-label': 'Scene' });
 const tools = h('div', { class: 'view-tools' });
 const hint = h('div', { class: 'view-hint' }, 'Drag to orbit · Right-drag to look, WASD to fly · Middle-drag to pan · F to focus');
-export const viewport = h('div', { class: 'viewport' }, canvas, tools, hint);
+const getting = h('div', { class: 'getting', hidden: true }, 'Getting the scene ready...');
+export const viewport = h('div', { class: 'viewport' }, canvas, tools, hint, getting);
 
-let renderer, environment, gizmo, orbit, live;
+let renderer, environment, gizmo, orbit, live, outdoors;
 const world = new THREE.Scene();
 const overlay = new THREE.Group();
 const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 3000);
@@ -31,6 +33,8 @@ raycaster.layers.enableAll();
 let dragging = false;
 let snapping = localStorage.snap === 'on';
 let mode = 'translate';
+let gridWanted = null;   // null: nobody has said, so it is there unless the scene has a landscape, which it would cut through
+const gridOn = () => gridWanted ?? !store.scene?.objects.some((o) => o.ground);
 let active = true;
 export const setActive = (v) => { active = v; };
 
@@ -61,7 +65,7 @@ function markerTexture(name) {
   return texture;
 }
 
-export const iconFor = (o) => (o.camera ? 'camera' : o.light ? (o.light.type ?? 'point') : o.mesh ? (o.mesh.shape ?? 'box') : o.particles ? 'particles' : o.sound ? 'sound' : 'empty');
+export const iconFor = (o) => (o.ground ? 'ground' : o.land ? (o.land.kind ?? 'hill') : o.plants ? (o.plants.kind === 'model' ? 'plants' : 'grass') : o.water ? 'water' : o.camera ? 'camera' : o.light ? (o.light.type ?? 'point') : o.mesh ? (o.mesh.shape ?? 'box') : o.particles ? 'particles' : o.sound ? 'sound' : o.room ? 'room' : 'empty');
 
 function sync() {
   if (!store.scene) return;
@@ -91,7 +95,7 @@ function sync() {
       setParts(entry.node, o, assets, world);
       entry.look = look;
     }
-    const mark = o.mesh ? null : iconFor(o);
+    const mark = o.mesh || o.ground ? null : iconFor(o);
     if (entry.mark !== mark) {
       entry.marker?.removeFromParent();
       entry.marker = null;
@@ -107,6 +111,21 @@ function sync() {
   }
   attachGizmo();
   live.changed();
+  const keys = Outdoors.keys(store.scene.objects);
+  if (keys.land !== land.keys?.land) land.shape = true;
+  if (land.shape || keys.plants !== land.keys?.plants) land.grow = performance.now();
+  land.keys = keys;
+}
+
+const land = { keys: null, shape: false, grow: 0 };
+/** Changes to the land show at once. Plants grow again when your hands are still for a moment, because there are so many. */
+function tend() {
+  if (!land.shape && !land.grow) return;
+  const list = [...nodes.values()];
+  outdoors.prepare(store.scene.objects);
+  if (assets.pending.size) return;
+  if (land.shape) { land.shape = false; outdoors.shape(list); live.changed(); }
+  if (land.grow && !dragging && performance.now() - land.grow > (outdoors.growths.length ? 500 : 0)) { land.grow = 0; outdoors.grow(list); live.changed(); }
 }
 
 function removeEntry(id, entry) {
@@ -165,7 +184,7 @@ function drawTools() {
     tool('scale', 'Resize (R)', mode === 'scale', () => setMode('scale')),
     h('i'),
     tool('snap', 'Snap to steps', snapping, () => setSnap(!snapping)),
-    tool('grid', 'Show grid', overlay.children[0].visible, () => { overlay.children[0].visible = !overlay.children[0].visible; drawTools(); }),
+    tool('grid', 'Show grid', gridOn(), () => { gridWanted = !gridOn(); drawTools(); }),
     tool('focus', 'Focus on selection (F)', false, focus),
   );
 }
@@ -175,6 +194,10 @@ const boundsOf = (node) => {
   const size = new THREE.Box3();
   node.updateWorldMatrix(true, true);
   node.traverse((o) => { if ((o.isMesh || o.isSprite) && isShown(o)) bounds.union(size.setFromObject(o)); });
+  // Land and plants have no shape of their own, so show the area they work on.
+  const { land: piece, plants, water } = nodes.get(node.userData.id)?.data ?? {};
+  if (piece?.kind === 'path') for (const c of node.children) if (c.userData.id) bounds.expandByPoint(c.getWorldPosition(new THREE.Vector3()));
+  if ((piece && piece.kind !== 'path') || plants || water) bounds.union(size.set(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 0.01, 0.5)).applyMatrix4(node.matrixWorld));
   if (bounds.isEmpty()) bounds.setFromCenterAndSize(node.getWorldPosition(new THREE.Vector3()), new THREE.Vector3(0.6, 0.6, 0.6));
   return bounds;
 };
@@ -195,10 +218,10 @@ function pointer(e) {
 
 function pick(e) {
   pointer(e);
-  const markers = [...nodes.values()].map((n) => n.marker).filter(Boolean);
+  const markers = [...nodes.values()].map((n) => n.marker).filter((m) => m?.visible);
   const mark = raycaster.intersectObjects(markers)[0];
   if (mark) return { id: mark.object.userData.id, point: mark.point };
-  const hit = raycaster.intersectObjects([...nodes.values()].map((n) => n.node).filter((n) => n.parent === world), true).find((x) => isShown(x.object));
+  const hit = raycaster.intersectObjects([...nodes.values()].filter((n) => n.node.parent === world && live.isHere(n)).map((n) => n.node), true).find((x) => isShown(x.object));
   for (let o = hit?.object; o; o = o.parent) if (o.userData.id) return { id: o.userData.id, point: hit.point };
   return null;
 }
@@ -254,6 +277,9 @@ export function localUnder(id, parentId) {
   const e = new THREE.Euler().setFromQuaternion(q, 'YXZ');
   return { position: p.toArray().map(round), rotation: [e.x, e.y, e.z].map((r) => round(THREE.MathUtils.radToDeg(r))), scale: s.toArray().map(round) };
 }
+
+/** The names of the things in a model file, once it has loaded. */
+export const partsOf = (path) => assets.ready.get(path)?.scene.children.map((c) => c.name) ?? [];
 
 /** Animation names in the selected model, once it has loaded. */
 export const animationsOf = (id) => nodes.get(id)?.node.userData.animation?.clips.map((c) => c.name) ?? [];
@@ -333,13 +359,12 @@ function frame(now) {
   fly(dt);
   if (!flying.on) orbit.update();
   world.updateMatrixWorld();
-  for (const { node, marker } of nodes.values()) {
+  for (const { node } of nodes.values()) {
     // Editing shows models in their resting pose; animation plays in the game.
     const animation = node.userData.animation;
     node.userData.animation = null;
     tickNode(node, dt, orbit.target);
     node.userData.animation = animation;
-    if (marker) { node.getWorldPosition(marker.position); marker.visible = isShown(node); }
   }
   const entry = nodes.get(store.selected);
   const data = selected();
@@ -352,7 +377,18 @@ function frame(now) {
   }
   renderer.setViewport(0, 0, w, t);
   const settings = withSettings(store.scene.settings);
-  if (settings.realistic) live.draw(camera, settings, dt); else renderer.render(world, camera);
+  tend();
+  for (const [id, entry] of nodes) {
+    const { marker, node, mark } = entry;
+    if (!marker) continue;
+    // Icons get smaller with the distance. Of empty objects, such as the points of a path, only the near ones are shown, because there can be hundreds.
+    const far = node.getWorldPosition(marker.position).distanceTo(camera.position), chosen = id === store.selected || (store.selected && entry.data.parent === store.selected);
+    marker.visible = isShown(node) && live.isHere(entry) && (chosen || far < (mark === 'empty' ? 22 : 90));
+    marker.scale.setScalar(0.045 * Math.min(1, Math.max(0.45, 18 / far)));
+  }
+  overlay.children[0].visible = gridOn() && !live.room;
+  if (settings.realistic) live.draw(camera, settings, dt); else live.drawPlain(camera, settings, dt);
+  getting.hidden = !(settings.realistic && live.fresh);   // big scenes need some seconds, and nothing moves meanwhile
   if (data?.camera && entry.node.userData.parts.camera) preview(entry.node.userData.parts.camera, w, settings, dt);
 }
 
@@ -374,14 +410,14 @@ function preview(cam, w, settings, dt) {
   renderer.setScissor(w - pw - 14, 14, pw, ph);
   renderer.setViewport(w - pw - 14, 14, pw, ph);
   const sharp = renderer.getPixelRatio();
-  aside(() => { if (settings.realistic) live.drawSmall(cam, settings, dt, pw * sharp, ph * sharp); else renderer.render(world, cam); });
+  aside(() => { if (settings.realistic) live.drawSmall(cam, settings, dt, pw * sharp, ph * sharp); else live.drawPlain(cam, settings, 0); });
   renderer.setScissorTest(false);
 }
 
 export function startViewport() {
   renderer = createRenderer(canvas);
   environment = new Environment(renderer, world, assets);
-  live = new LiveLight({ renderer, world, environment, assets, objects: () => [...nodes.values()], aside });
+  outdoors = new Outdoors(world, assets);
   const grid = new THREE.GridHelper(200, 200, 0x52706a, 0x40544f);
   grid.material.transparent = true;
   grid.material.opacity = 0.45;
@@ -395,6 +431,7 @@ export function startViewport() {
   orbit.enableDamping = false;
   orbit.zoomToCursor = true;
   orbit.target.set(0, 1, 0);
+  live = new LiveLight({ renderer, world, environment, assets, outdoors, objects: () => [...nodes.values()], aside, busy: () => land.shape || land.grow > 0, target: orbit.target });
   gizmo = new TransformControls(camera, canvas);
   gizmo.setSize(0.85);
   gizmo.addEventListener('dragging-changed', (e) => {
@@ -408,11 +445,13 @@ export function startViewport() {
   setSnap(snapping);
   on('scene', sync);
   on('selection', attachGizmo);
-  on('scene-opened', () => { const s = store.selected; store.selected = null; focus(); store.selected = s; });
+  on('scene-opened', () => { drawTools(); live.opened(); const s = store.selected; store.selected = null; focus(); store.selected = s; });
   on('files', () => { paths = store.files.map((f) => f.path); });
   on('project', () => {
     environment.key = '';
     live.close();
+    outdoors.clearPlants(); outdoors.clearLand();
+    land.keys = null;
     for (const [id, entry] of [...nodes]) removeEntry(id, entry);
     for (const cache of [assets.textures, assets.models, assets.ready]) cache.clear();
   });
@@ -421,7 +460,8 @@ export function startViewport() {
     if (!media.length || !store.scene) return;
     for (const p of media) assets.forget(p);
     const uses = (path) => path && media.some((p) => p === path || companionOf(p, path));
-    for (const o of store.scene.objects) if ([o.mesh?.model, o.mesh?.texture, o.particles?.picture].some(uses)) { const e = nodes.get(o.id); if (e) e.look = null; }
+    for (const o of store.scene.objects) if ([o.mesh?.model, o.mesh?.texture, o.mesh?.detail, o.particles?.picture].some(uses)) { const e = nodes.get(o.id); if (e) e.look = null; }
+    if (store.scene.objects.some((o) => [o.plants?.model, ...['texture', 'steepTexture', 'paint1', 'paint2', 'paint3'].map((k) => o.ground?.[k])].some(uses))) land.keys = null;
     if (uses(store.scene.settings?.skyPicture)) environment.key = '';
     sync();
   });

@@ -3,7 +3,7 @@
 //   3. a glow around bright things                 4. brightness that adapts like an eye, and film-like colors
 // On a computer that cannot keep up it does less, step by step, so games stay smooth.
 import * as THREE from 'three';
-import { HELD_SLICE, shared } from './shading.js';
+import { HELD_SLICE, cutKind, openUp, shared } from './shading.js';
 
 const VERTEX = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 const pass = (fragmentShader, uniforms, extra) => new THREE.ShaderMaterial({ vertexShader: VERTEX, fragmentShader: `varying vec2 vUv;\n${fragmentShader}`, uniforms, depthTest: false, depthWrite: false, ...extra });
@@ -83,7 +83,8 @@ const GROW = `
     gl_FragColor = vec4(s / 16.0 * amount, 1.0);
   }`;
 
-// How bright is the view? The middle counts most. Moves slowly from the old answer to the new one, like an eye.
+// How bright is the view? The middle counts most. Moves slowly from the old answer to the new one, like an eye: it gets used to
+// the dark in a second or so, and to bright light much quicker.
 const ADAPT = `
   uniform sampler2D map, before; uniform float speed;
   void main() {
@@ -93,7 +94,7 @@ const ADAPT = `
       vec3 c = min(textureLod(map, at, 0.0).rgb, vec3(4.0)); sum += log(dot(c, vec3(0.2126, 0.7152, 0.0722)) + 0.02) * w; total += w;
     }
     float now = exp(sum / total), old = textureLod(before, vec2(0.5), 0.0).r;
-    gl_FragColor = vec4(old > 0.0 ? mix(old, now, speed) : now, 0.0, 0.0, 1.0);
+    gl_FragColor = vec4(old > 0.0 ? mix(old, now, now > old ? min(speed * 3.0, 1.0) : speed) : now, 0.0, 0.0, 1.0);
   }`;
 
 const FINISH = `
@@ -109,7 +110,7 @@ const FINISH = `
     vec3 c = max(textureLod(map, vUv, 0.0).rgb, vec3(0.0));
     c += textureLod(glow, vUv, 0.0).rgb * glowAmount;
     float seen = textureLod(eye, vec2(0.5), 0.0).r;
-    c *= exposure * mix(1.0, clamp(0.32 / max(seen, 0.001), 0.6, 2.2), adapt);
+    c *= exposure * mix(1.0, clamp(0.32 / max(seen, 0.001), 0.6, 5.0), adapt);
     vec2 off = vUv - 0.5;
     c *= 1.0 - edges * dot(off, off) * 1.3;
     c = film(c * 1.05);
@@ -147,17 +148,20 @@ const QUALITY = [
   { scale: 0.5, samples: 0, slices: 0, steps: 0 },
 ];
 
+/** How a thing is made: plain, with a skeleton (100), many copies (200), and how many shapes it can change into. */
+const kindOf = (o) => (o.isSkinnedMesh ? 100 : o.isInstancedMesh ? 200 : 0) + (o.geometry.morphAttributes.position?.length ?? 0);
+
 export class Effects {
   constructor(renderer) {
     this.renderer = renderer;
     this.level = 0;
-    this.slow = 0;
+    this.slow = this.long = 0;
     this.frame = 0;
     this.look = { exposure: 1, glow: 0.35, adapt: 0.55, corners: 0.9 };
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2));
     this.quad.frustumCulled = false;
     this.flat = new THREE.Camera();
-    this.normals = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+    this.normals = new Map();
     const texel = () => v(new THREE.Vector2());
     this.corners = pass(CORNERS, { depthMap: v(null), normalMap: v(null), size: texel(), lens: texel(), near: v(0.05), far: v(500), radius: v(0.9), strength: v(1.5), slices: v(3), steps: v(6) });
     this.smooth = pass(SMOOTH, { map: v(null), texel: texel() });
@@ -169,6 +173,17 @@ export class Effects {
     const half = { type: THREE.HalfFloatType, depthBuffer: false };
     this.eyes = [new THREE.WebGLRenderTarget(1, 1, half), new THREE.WebGLRenderTarget(1, 1, half)];
     this.targets = [];
+  }
+
+  /** Another scene may look through walls, or not any more. */
+  refresh() { for (const m of this.normals.values()) m.needsUpdate = true; }
+
+  /** The simple material that shows only the shape. One for each way a thing can be made: a single one would have to be set up again at every change between them. */
+  shapeOf(o) {
+    const like = Array.isArray(o.material) ? o.material[0] : o.material, kind = kindOf(o) + cutKind(like);
+    let m = this.normals.get(kind);
+    if (!m) this.normals.set(kind, m = openUp(new THREE.MeshNormalMaterial({ side: THREE.DoubleSide }), like));
+    return m;
   }
 
   resize(width, height) {
@@ -191,13 +206,20 @@ export class Effects {
     for (let i = 1; i <= 6 && Math.min(w, h) >> i > 4; i++) this.glows.push(target(w / 2 ** i, h / 2 ** i));
   }
 
-  /** Gets the shaders of everything ready before the level is shown, so the first seconds do not stutter. */
-  prepare(scene, camera) {
-    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+  /** Gets the shaders of these things ready, all at the same time. One by one, when each is first seen, takes many times longer. */
+  async prepare(things, scene, camera) {
+    const { renderer } = this, size = renderer.getDrawingBufferSize(new THREE.Vector2()), waiting = [];
     this.resize(size.x, size.y);
-    this.renderer.setRenderTarget(this.main);
-    this.renderer.compile(scene, camera);
-    this.renderer.setRenderTarget(null);
+    const list = (all) => ({ traverse: (f) => all.forEach(f), traverseVisible() {} });
+    renderer.setRenderTarget(this.main);
+    waiting.push(renderer.compileAsync(list(things), camera, scene));
+    // The quick first drawing uses one simple material for everything.
+    const plain = things.filter((o) => o.isMesh && !o.material.transparent && !o.userData.noShade).map((o) => Object.create(o, { material: { value: this.shapeOf(o) } }));
+    waiting.push(renderer.compileAsync(list(plain), camera, scene));
+    for (const m of [this.corners, this.smooth, this.shrink, this.grow, this.adapt, this.final]) { this.quad.material = m; waiting.push(renderer.compileAsync(this.quad, this.flat)); }
+    renderer.setRenderTarget(null);
+    this.quad.material = this.edge; waiting.push(renderer.compileAsync(this.quad, this.flat));
+    await Promise.all(waiting);
   }
 
   draw(material, target) {
@@ -208,19 +230,22 @@ export class Effects {
 
   /** A quick first drawing with only the shape of things, to work out the soft shade from. */
   drawCorners(scene, camera) {
-    const { renderer, corners, smooth, shape } = this, q = QUALITY[this.level], hidden = [];
-    scene.traverseVisible((o) => { if (o.isPoints || o.isSprite || o.isLine || (o.isMesh && (o.material.transparent || o.material.depthWrite === false || o.userData.noShade))) hidden.push(o); });
+    const { renderer, corners, smooth, shape } = this, q = QUALITY[this.level], hidden = [], dressed = [];
+    scene.traverseVisible((o) => {
+      if (o.isPoints || o.isSprite || o.isLine || (o.isMesh && (o.material.transparent || o.material.depthWrite === false || o.userData.noShade))) hidden.push(o);
+      else if (o.isMesh) dressed.push([o, o.material]);
+    });
     for (const o of hidden) o.visible = false;
     const { background, fog } = scene;
     scene.background = scene.fog = null;
-    scene.overrideMaterial = this.normals;
+    for (const [o] of dressed) o.material = this.shapeOf(o);
     const shadows = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;
     renderer.setRenderTarget(shape);
     renderer.clear();
     renderer.render(scene, camera);
     renderer.shadowMap.autoUpdate = shadows;
-    scene.overrideMaterial = null;
+    for (const [o, material] of dressed) o.material = material;
     Object.assign(scene, { background, fog });
     for (const o of hidden) o.visible = true;
     const u = corners.uniforms, p = camera.projectionMatrix.elements;
@@ -247,10 +272,14 @@ export class Effects {
     const auto = renderer.autoClear;
     renderer.autoClear = true;
     shared.shadeOn.value = shared.depthOn.value = 0;
+    shared.leafSoft.value = QUALITY[this.level].samples ? 1 : 0;
     this.corners.uniforms.strength.value = 1 + look.corners * 0.7;
-    if (this.shape && look.corners > 0) { this.drawCorners(scene, camera); shared.shadeOn.value = shared.depthOn.value = 1; }
+    const shaded = this.shape && look.corners > 0, moves = scene.matrixWorldAutoUpdate;
+    if (shaded) { this.drawCorners(scene, camera); shared.shadeOn.value = shared.depthOn.value = 1; }
     renderer.setRenderTarget(this.main);
+    if (shaded) scene.matrixWorldAutoUpdate = false;   // drawCorners() just worked out where everything is
     renderer.render(scene, camera);
+    scene.matrixWorldAutoUpdate = moves;
 
     const s = this.shrink.uniforms, g = this.grow.uniforms;
     let from = this.main;
@@ -284,14 +313,16 @@ export class Effects {
 
   /** Called every frame with the real time it took. Too slow for a while? Then do less. */
   watch(seconds) {
-    if (seconds > 0.09) return;   // a hiccup, such as loading, says nothing
-    this.slow = this.slow * 0.985 + (seconds > 1 / 42 ? 1 : 0) * 0.015;
+    // One long frame says nothing: something was loading, or you looked at another window. Many in a row do: this computer is that slow.
+    this.long = seconds > 0.09 ? this.long + 1 : 0;
+    if (this.long === 1 || this.long === 2) return;
+    this.slow += ((seconds > 1 / 42 ? 1 : 0) - this.slow) * (1 - Math.exp(-0.9 * Math.min(seconds, 0.5)));
     if (this.slow > 0.6 && this.level < QUALITY.length - 1) { this.level++; this.slow = 0; console.info(`Spritez: made the picture a little simpler to keep the game smooth (step ${this.level} of ${QUALITY.length - 1})`); }
   }
 
   close() {
     for (const t of [...this.targets, ...this.eyes]) t.dispose();
-    for (const m of [this.corners, this.smooth, this.shrink, this.grow, this.adapt, this.final, this.edge, this.normals]) m.dispose();
+    for (const m of [this.corners, this.smooth, this.shrink, this.grow, this.adapt, this.final, this.edge, ...this.normals.values()]) m.dispose();
     this.quad.geometry.dispose();
     shared.shadeOn.value = shared.depthOn.value = 0;
     shared.shadeMap.value = shared.depthMap.value = null;
