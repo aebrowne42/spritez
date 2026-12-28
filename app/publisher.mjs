@@ -8,6 +8,8 @@ import { exportGame } from './exporter.mjs';
 import { here, project } from './projects.mjs';
 
 const TOPIC = 'spritez-game';
+/** Another topic, like category-puzzle, tells what kind of game it is. Spritezer has a menu of them, and shows any word that comes after this. */
+const CATEGORY = 'category-', CATEGORIES = ['action', 'adventure', 'cards', 'puzzle', 'racing', 'role-playing', 'sports', 'strategy'];
 /** Spritezer only lists the games of this account. Everybody else publishes on their own GitHub page, and shares the link. */
 const LISTED = 'aebrowne42';
 const isListed = (repo) => repo.split('/')[0].toLowerCase() === LISTED;
@@ -106,11 +108,12 @@ export const publisher = {
     const cover = own ?? (picture && { name: 'cover.jpg', data: picture });
     // A copy in memory: this is what was tried out, also when somebody exports again in the meantime.
     desk.prepared = { root, repo, name: info.name, about, cover, game: await fs.readFile(file) };
-    return { repo, listed: isListed(repo), name: info.name, description: about.description ?? '', megabytes, pushed, problems: [...new Set(problems)].slice(0, 5), cover: cover && `data:image/${cover.name.endsWith('png') ? 'png' : 'jpeg'};base64,${cover.data.toString('base64')}` };
+    const category = about.topics?.find((t) => t.startsWith(CATEGORY))?.slice(CATEGORY.length) ?? '';
+    return { repo, listed: isListed(repo), category, categories: [...new Set([...CATEGORIES, category])].filter(Boolean), name: info.name, description: about.description ?? '', megabytes, pushed, problems: [...new Set(problems)].slice(0, 5), cover: cover && `data:image/${cover.name.endsWith('png') ? 'png' : 'jpeg'};base64,${cover.data.toString('base64')}` };
   },
 
-  /** Sends what prepare() made. Players see all of it at once, or nothing. */
-  async publish({ description }) {
+  /** Sends what prepare() made. Players see all of it at once, or nothing. Without a `category` the one it has stays, and '' takes it away. */
+  async publish({ description, category }) {
     const desk = here(), made = desk.prepared;
     if (!made || made.root !== project().root) throw new Error('Press Publish again');
     const { repo, name, about, cover, game } = made, token = await key(), hub = (...args) => github(token, ...args);
@@ -125,7 +128,8 @@ export const publisher = {
       description = String(description ?? '').trim();
       if (description !== (about.description ?? '')) await hub('PATCH', `repos/${repo}`, { description });
       const { names } = await hub('GET', `repos/${repo}/topics`);
-      if (!names.includes(TOPIC)) await hub('PUT', `repos/${repo}/topics`, { names: [...names, TOPIC] });
+      const wanted = new Set([...names.filter((n) => category === undefined || !n.startsWith(CATEGORY)), TOPIC, ...(category ? [CATEGORY + category] : [])]);
+      if (wanted.size !== names.length || names.some((n) => !wanted.has(n))) await hub('PUT', `repos/${repo}/topics`, { names: [...wanted] });
       await hub('PATCH', `repos/${repo}/releases/${release.id}`, { draft: false, make_latest: 'true' });
     } catch (e) {
       await hub('DELETE', `repos/${repo}/releases/${release.id}`).catch(() => {});

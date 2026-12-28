@@ -38,7 +38,7 @@ const hubServer = http.createServer(async (q, r) => {
   if (/\/topics$/.test(q.url)) { if (json) hub.topics = json.names; return say({ names: hub.topics }); }
   if (/matching-refs/.test(q.url)) return say([{ ref: 'refs/tags/v1' }, { ref: 'refs/tags/v2' }, { ref: 'refs/tags/v2-old' }]);
   if (/^POST \/repos\/\w+\/shared-game\/releases$/.test(what)) return say({ id: 7, upload_url: `${hub.address}/upload/7{?name,label}` }, 201);
-  if (/^GET \/repos\/\w+\/shared-game$/.test(what)) return say({ description: 'Old words', default_branch: 'main', private: false });
+  if (/^GET \/repos\/\w+\/shared-game$/.test(what)) return say({ description: 'Old words', default_branch: 'main', private: false, topics: hub.topics });
   if (what === 'GET /repos/someone/secret') return say({ default_branch: 'main', private: true });
   return say({});
 });
@@ -965,6 +965,8 @@ const parts = {
     // Players only see the release after everything is there.
     let from = hub.calls.length;
     await page.fill('dialog input', 'Find all the coins');
+    assert.equal(await page.inputValue('dialog select'), '');
+    await page.selectOption('dialog select', { label: 'Role playing' });
     await page.click('dialog button[type=submit]');
     await page.waitForSelector('.toast:has-text("Published Shared Game v3")');
     const find = (what) => hub.calls.slice(from).find((c) => c.what.startsWith(what));
@@ -972,8 +974,18 @@ const parts = {
     assert(find('POST /upload/7?name=shared-game.html').body.includes('window.SPRITEZ='));
     assert.equal(find('POST /upload/7?name=cover.jpg').body.readUInt16BE(0), 0xffd8);
     assert.equal(find('PATCH /repos/aebrowne42/shared-game').json.description, 'Find all the coins');
-    assert.deepEqual(hub.topics, ['fun', 'spritez-game']);
+    assert.deepEqual(hub.topics, ['fun', 'spritez-game', 'category-role-playing']);
     assert.deepEqual([hub.calls.at(-1).what, hub.calls.at(-1).json.draft], ['PATCH /repos/aebrowne42/shared-game/releases/7', false]);
+
+    // The next time it knows the category, also one that is not in the list. Another choice takes its place.
+    hub.topics = ['category-pinball', 'spritez-game', 'fun']; from = hub.calls.length;
+    await page.click(publish);
+    await page.waitForSelector('dialog select', { timeout: 20000 });
+    assert.equal(await page.inputValue('dialog select'), 'pinball');
+    await page.selectOption('dialog select', 'puzzle');
+    await page.click('dialog button[type=submit]');
+    await until('the new category', () => hub.topics.join() === 'spritez-game,fun,category-puzzle');
+    await until('the end of publishing', () => page.locator(publish).isEnabled());
 
     // Spritezer does not list the games of other people, so they hear something else.
     git('remote', 'set-url', 'origin', 'https://github.com/someone/shared-game.git');
@@ -984,7 +996,7 @@ const parts = {
     await page.click(publish);
     await page.waitForSelector('.trouble:has-text("bad coin")', { timeout: 20000 });
     const words = await page.locator('dialog').textContent();
-    assert(/github\.com\/someone\/shared-game/.test(words) && !/Spritezer/.test(words), words);
+    assert(/github\.com\/someone\/shared-game/.test(words) && !/Spritezer|Category/.test(words), words);
     await page.click('dialog button[type=submit]');
     await page.waitForSelector('.toast.error:has-text("refused by the test")');
     assert.equal(since(from).at(-1), 'DELETE /repos/someone/shared-game/releases/7');

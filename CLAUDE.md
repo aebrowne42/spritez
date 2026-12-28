@@ -34,7 +34,7 @@ Plain JavaScript modules, no framework. Electron + three.js + Rapier (physics) +
     `main.mjs` keeps a "desk" per window (its game, file watcher, ...). Code that works for a window runs inside `at(desk, ...)` and finds it with `here()` and `project()`: never keep
     the open game in a global. All games share the address `game://project` (so their saves stay put), and a request header says which window is asking.
   - `exporter.mjs` packs a game into one HTML file. `publisher.mjs` tries that file out unseen, takes a picture, and makes a GitHub release of it. The app Spritezer (its own repo) looks for
-    public repos with the topic `spritez-game`, and in their latest release for a `.html` file and a `cover.*`: change these only together.
+    public repos with the topic `spritez-game`, and in their latest release for a `.html` file and a `cover.*`: change these only together. A topic like `category-puzzle` is the category it shows.
     It only lists the games of one account (`LISTED` in `publisher.mjs`). Anybody else who publishes gets a link to their own release page instead.
     `publish` in a game's `project.json` names another repo for the releases, for games whose source is private.
 - `templates/`: starter games. `_all/` is copied into each new game. `_guide.md` becomes `.spritez/GUIDE.md` in every game each time it opens.
