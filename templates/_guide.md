@@ -7,6 +7,18 @@ This file is rewritten by the editor every time the project opens, so do not edi
 You cannot press Play yourself. Ask the person to press Play (F5). Everything the game printed, including
 errors, is then in `.spritez/last-run.log`. Read that when something is wrong. `.spritez/spritez.d.ts` lists the full script API.
 
+## Spritez itself
+
+The source of Spritez (engine and editor) is on this computer, in `{{SPRITEZ}}`. You may read and change it without being told to.
+
+- **Look there** when this guide does not answer something, or when the engine does not do what you expect. Start with `{{SPRITEZ}}/CLAUDE.md`: it says
+  where everything is, and its rules count for every change you make there.
+- **Change it** when the game needs something Spritez cannot do, or when the mistake is in Spritez and not in the game. What only this game needs belongs in its own scripts.
+  All games of this person use the same Spritez, so nothing may work differently for the others. Say in plain words what you changed in Spritez.
+- `.spritez/GUIDE.md` and `.spritez/spritez.d.ts` are copies. The originals are `templates/_guide.md` and `engine/spritez.d.ts` over there.
+- A change to Spritez shows after closing every Spritez window and starting it again. That also ends the terminals in it, and you with them if you run in one: finish first, then ask the
+  person to do it. `claude --continue` in a terminal of the game picks the conversation up again.
+
 ## Files
 
 - `project.json`: `name`, `startScene`, and only if the source is private `publish`, see "Sharing the game" below

@@ -768,6 +768,10 @@ const parts = {
   async 'open claude'(t) {
     const { page } = t;
     await t.create('blank', 'Claude Test');
+    // Claude reads CLAUDE.md, which pulls in the guide, which says where Spritez itself is.
+    assert((await fs.readFile(t.file('Claude Test', 'CLAUDE.md'), 'utf8')).includes('@.spritez/GUIDE.md'));
+    const guide = await fs.readFile(t.file('Claude Test', '.spritez/GUIDE.md'), 'utf8');
+    assert(guide.includes(`${root.replaceAll('\\', '/')}/CLAUDE.md`) && !guide.includes('{{'), 'the guide names the folder of Spritez');
     await page.click('.dock-actions button:has-text("Claude")');
     await page.waitForSelector('.dock .tab.on:has-text("Claude")');
     // Its first screen in a new folder asks whether to trust it. Seeing that is enough; nothing is sent.

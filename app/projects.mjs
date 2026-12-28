@@ -95,7 +95,9 @@ export const projects = {
     here().project = { root, info };
     // The guide Claude reads belongs to the editor, so it always matches the current engine.
     mkdirSync(path.join(root, '.spritez'), { recursive: true });
-    cpSync(path.join(HOME, 'templates', '_guide.md'), path.join(root, '.spritez', 'GUIDE.md'));
+    // It also says where Spritez itself is, so that Claude can look things up there and improve it.
+    const guide = readFileSync(path.join(HOME, 'templates', '_guide.md'), 'utf8').replaceAll('{{SPRITEZ}}', () => slashes(HOME));
+    writeFileSync(path.join(root, '.spritez', 'GUIDE.md'), guide);
     cpSync(path.join(HOME, 'engine', 'spritez.d.ts'), path.join(root, '.spritez', 'spritez.d.ts'));
     remember(root);
     startWatching(root);

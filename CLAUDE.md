@@ -37,7 +37,8 @@ Plain JavaScript modules, no framework. Electron + three.js + Rapier (physics) +
     public repos with the topic `spritez-game`, and in their latest release for a `.html` file and a `cover.*`: change these only together. A topic like `category-puzzle` is the category it shows.
     It only lists the games of one account (`LISTED` in `publisher.mjs`). Anybody else who publishes gets a link to their own release page instead.
     `publish` in a game's `project.json` names another repo for the releases, for games whose source is private.
-- `templates/`: starter games. `_all/` is copied into each new game. `_guide.md` becomes `.spritez/GUIDE.md` in every game each time it opens.
+- `templates/`: starter games. `_all/` is copied into each new game. `_guide.md` becomes `.spritez/GUIDE.md` in every game each time it opens, with `{{SPRITEZ}}` replaced by this folder.
+  It tells Claude inside a game that it may read and change Spritez too, so changes here can come from a game's conversation.
 
 ## Rules
 
